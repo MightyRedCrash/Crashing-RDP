@@ -570,9 +570,9 @@ _SVG_PATHS: dict[str, str] = {
     "snowflake": '<line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="4.9" y2="19.1"/><polyline points="10 4 12 6 14 4"/><polyline points="10 20 12 18 14 20"/><polyline points="4 10 6 12 4 14"/><polyline points="20 10 18 12 20 14"/>',
     "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/>',
     "zzz_off": (
-        '<path d="M3.5 14h5.5l-5.5 6h5.5" stroke-width="1.75"/>'
-        '<path d="M10 9.5h4.8l-4.8 5h4.8" stroke-width="1.65"/>'
-        '<path d="M15.8 5.2h4.2l-4.2 4.3h4.2" stroke-width="1.55"/>'
+        '<path d="M3.2 4.0h6.4l-6.4 7.0h6.4" stroke-width="1.85"/>'
+        '<path d="M10.2 9.8h4.8l-4.8 5.2h4.8" stroke-width="1.65"/>'
+        '<path d="M15.8 14.8h3.8l-3.8 4.0h3.8" stroke-width="1.5"/>'
         '<line x1="3" y1="21" x2="21" y2="3" stroke-width="2.1"/>'
     ),
     "tag": '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
