@@ -127,7 +127,6 @@ class FrostSnowOverlay(QWidget):
             if obj is self.parent() and ev.type() in (
                 QEvent.Type.Resize,
                 QEvent.Type.Show,
-                QEvent.Type.LayoutRequest,
             ):
                 self.sync_geometry()
             return super().eventFilter(obj, ev)
@@ -141,12 +140,14 @@ class FrostSnowOverlay(QWidget):
         pw, ph = parent.width(), parent.height()
         if pw <= 4 or ph <= 4:
             return
-        self.setGeometry(0, 0, pw, ph)
-        self._sync_flake_density(pw)
+        changed = self.x() != 0 or self.y() != 0 or self.width() != pw or self.height() != ph
+        if changed:
+            self.setGeometry(0, 0, pw, ph)
+            self._sync_flake_density(pw)
         dpr = max(1.0, float(self.devicePixelRatioF()))
         if self._border_cache_key != (pw, ph, dpr):
             self._border_cache = None
-        if self._active:
+        if self._active and changed:
             self.raise_()
 
     def set_active(self, enabled: bool, snow_enabled: bool = True) -> None:
@@ -390,7 +391,7 @@ class FrostSnowOverlay(QWidget):
 
         if self._step_count % 6 == 0:
             self._diffuse_snowbank()
-        self.update()
+        self.update(0, max(0, self.height() - band_h - 6), self.width(), band_h + 6)
 
     def _build_snowbank_path(self, w: float, h: float, offset_y: float = 0.0, scale: float = 1.0) -> QPainterPath:
         n = len(self._bins)
@@ -422,17 +423,26 @@ class FrostSnowOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        # Always draw cached crystalline frozen borders & corners around all 4 window edges
+        # Draw cached crystalline frozen borders clipped to dirty rect
         border_pix = self._ensure_border_cache(wi, hi)
-        p.drawPixmap(0, 0, border_pix)
+        dirty = event.rect()
+        if dirty.isValid() and not dirty.isEmpty():
+            dpr = max(1.0, float(border_pix.devicePixelRatio()))
+            src = QRectF(dirty.x() * dpr, dirty.y() * dpr, dirty.width() * dpr, dirty.height() * dpr)
+            p.drawPixmap(QRectF(dirty), border_pix, src)
+        else:
+            p.drawPixmap(0, 0, border_pix)
 
         if not self._snow_enabled:
             p.end()
             return
 
-        p.setPen(Qt.PenStyle.NoPen)
         band_h = float(self._snow_band_height(hi))
         band_top = h - band_h
+        if dirty.isValid() and dirty.bottom() < int(band_top) - 6:
+            p.end()
+            return
+        p.setPen(Qt.PenStyle.NoPen)
 
         # 1. Soft bottom frost horizon glow hugging ONLY the lower ~46 px
         glow_h = min(46.0, band_h * 0.42)

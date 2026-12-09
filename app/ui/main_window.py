@@ -80,6 +80,10 @@ class MainWindow(QMainWindow):
         self._hicon_big: int = 0
         self._hicon_small: int = 0
         self._active_ico_path: Optional[Path] = None
+        self._dirty_theme_views: set = set()
+        self._nav_seq: int = 0
+        self._icon_sync_gen: int = 0
+        self._icon_sync_lock = threading.Lock()
 
         self.setWindowTitle("Crashing-RDP 2.5.7")
         self.setWindowIcon(build_app_icon())
@@ -134,8 +138,13 @@ class MainWindow(QMainWindow):
 
         self._translucency_timer = QTimer(self)
         self._translucency_timer.setSingleShot(True)
-        self._translucency_timer.setInterval(75)
+        self._translucency_timer.setInterval(80)
         self._translucency_timer.timeout.connect(self._sync_window_translucency)
+
+        self._icon_sync_timer = QTimer(self)
+        self._icon_sync_timer.setSingleShot(True)
+        self._icon_sync_timer.setInterval(180)
+        self._icon_sync_timer.timeout.connect(self._apply_themed_window_icon)
 
         # Top-level Tab Widget: Tab 0 = Inicio (pinned), Tab 1..N = Embedded RDP Sessions
         self.workspace_tabs = QTabWidget()
@@ -358,26 +367,68 @@ class MainWindow(QMainWindow):
         self.settings.save()
         self._apply_live_appearance()
 
+    def _all_themeable_views(self) -> list[QWidget]:
+        return [
+            self.dashboard_view,
+            self.status_board_view,
+            self.ping_view,
+            self.ports_view,
+            self.monitor_view,
+            self.search_view,
+            self.alerts_view,
+        ] + list(self._rdp_tabs.values())
+
+    def _refresh_view_theme_if_dirty(self, widget: Optional[QWidget]) -> None:
+        if widget is None or widget not in self._dirty_theme_views:
+            return
+        self._dirty_theme_views.discard(widget)
+        refresh_fn = getattr(widget, "refresh_theme", None)
+        if callable(refresh_fn):
+            refresh_fn()
+
     def _apply_live_appearance(self) -> None:
+        self.setUpdatesEnabled(False)
+        try:
+            app = QApplication.instance()
+            if app is not None:
+                apply_theme(app, self.settings.theme, self.settings.accent)
+            self.workspace_tabs.setTabIcon(0, svg_icon("grid", Colors.ACCENT, 14))
+            self.titlebar.refresh_theme()
+            self.sidebar.refresh_theme()
+
+            cur_tab = self.workspace_tabs.currentWidget()
+            if self.workspace_tabs.currentIndex() == 0:
+                active_view = self.home_stack.currentWidget()
+            elif isinstance(cur_tab, EmbeddedRdpTab):
+                active_view = cur_tab
+            else:
+                active_view = None
+
+            self._dirty_theme_views.clear()
+            for view in self._all_themeable_views():
+                if view is active_view:
+                    refresh_fn = getattr(view, "refresh_theme", None)
+                    if callable(refresh_fn):
+                        refresh_fn()
+                else:
+                    self._dirty_theme_views.add(view)
+        finally:
+            self.setUpdatesEnabled(True)
+            self.update()
+
+        self._translucency_timer.start()
+        self._sync_frost_overlay()
+        self._apply_qt_window_icon_quick()
+        self._icon_sync_timer.start()
+
+    def _apply_qt_window_icon_quick(self) -> None:
+        themed_icon = build_app_icon()
         app = QApplication.instance()
         if app is not None:
-            apply_theme(app, self.settings.theme, self.settings.accent)
-        self.workspace_tabs.setTabIcon(0, svg_icon("grid", Colors.ACCENT, 14))
-        self.titlebar.refresh_theme()
-        self.sidebar.refresh_theme()
-        self.dashboard_view.refresh_theme()
-        self.status_board_view.refresh_theme()
-        self.ping_view.refresh_theme()
-        self.ports_view.refresh_theme()
-        self.monitor_view.refresh_theme()
-        self.search_view.refresh_theme()
-        self.alerts_view.refresh_theme()
-        for tab in self._rdp_tabs.values():
-            tab.refresh_theme()
-        self._sync_window_translucency()
-        self._sync_frost_overlay()
-        self._apply_themed_window_icon()
-        self.update()
+            app.setWindowIcon(themed_icon)
+        self.setWindowIcon(themed_icon)
+        if self.windowHandle() is not None:
+            self.windowHandle().setIcon(themed_icon)
 
     def _reapply_win32_icon_only(self) -> None:
         if _IS_WINDOWS and self._active_ico_path is not None and self._active_ico_path.exists():
@@ -465,16 +516,13 @@ class MainWindow(QMainWindow):
 
     def _apply_themed_window_icon(self) -> None:
         """Syncs window, taskbar (WM_SETICON + class icon + IPropertyStore), and pinned/Desktop .lnk icons with active theme."""
-        themed_icon = build_app_icon()
-        app = QApplication.instance()
-        if app is not None:
-            app.setWindowIcon(themed_icon)
-        self.setWindowIcon(themed_icon)
-        if self.windowHandle() is not None:
-            self.windowHandle().setIcon(themed_icon)
+        self._apply_qt_window_icon_quick()
 
         if not _IS_WINDOWS:
             return
+
+        self._icon_sync_gen += 1
+        gen = self._icon_sync_gen
 
         # Cache-busting unique filename per apply forces Windows Shell / Taskbar to reload the icon immediately
         stamp = int(time.time() * 1000) % 1_000_000
@@ -485,87 +533,92 @@ class MainWindow(QMainWindow):
         self._active_ico_path = ico_path
 
         self._set_win32_window_icon_and_props(ico_path)
-        QTimer.singleShot(0, self._reapply_win32_icon_only)
-        QTimer.singleShot(250, self._reapply_win32_icon_only)
 
-        # Best-effort background refresh of pinned Taskbar / ImplicitAppShortcuts / Desktop .lnk icons
+        # Serialized background refresh of pinned Taskbar / ImplicitAppShortcuts / Desktop .lnk icons
         base_dir = self.settings.base_dir
 
-        def _sync_shortcuts(target_ico: Path, ico_dir: Path) -> None:
-            try:
-                import os
-                import pythoncom
-                import win32com.client
+        def _sync_shortcuts(target_ico: Path, ico_dir: Path, expected_gen: int) -> None:
+            with self._icon_sync_lock:
+                if expected_gen != self._icon_sync_gen:
+                    return
+                try:
+                    import os
+                    import pythoncom
+                    import win32com.client
 
-                candidates: list[Path] = []
-                desk_dir = Path.home() / "Desktop"
-                if desk_dir.exists():
-                    for lnk in desk_dir.glob("*.lnk"):
-                        candidates.append(lnk)
-
-                appdata = os.environ.get("APPDATA", "")
-                if appdata:
-                    up_dir = (
-                        Path(appdata)
-                        / "Microsoft"
-                        / "Internet Explorer"
-                        / "Quick Launch"
-                        / "User Pinned"
-                    )
-                    tb_dir = up_dir / "TaskBar"
-                    if tb_dir.exists():
-                        for lnk in tb_dir.glob("*.lnk"):
-                            candidates.append(lnk)
-                    imp_dir = up_dir / "ImplicitAppShortcuts"
-                    if imp_dir.exists():
-                        for lnk in imp_dir.rglob("*.lnk"):
+                    candidates: list[Path] = []
+                    desk_dir = Path.home() / "Desktop"
+                    if desk_dir.exists():
+                        for lnk in desk_dir.glob("*.lnk"):
                             candidates.append(lnk)
 
-                changed = False
-                if candidates:
-                    pythoncom.CoInitialize()
-                    try:
-                        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-                        shell32.SHChangeNotify.argtypes = [
-                            wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p
-                        ]
-                        ws = win32com.client.Dispatch("WScript.Shell")
-                        desired = f"{target_ico},0"
-                        for lnk in candidates:
-                            try:
-                                sc = ws.CreateShortcut(str(lnk))
-                                tgt = (sc.TargetPath or "").lower()
-                                if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
-                                    if sc.IconLocation != desired:
-                                        sc.IconLocation = desired
-                                        sc.Save()
-                                        changed = True
-                                        try:
-                                            # SHCNE_UPDATEITEM (0x2000), SHCNF_PATHW (0x0005)
-                                            shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(lnk)), None)
-                                        except Exception:
-                                            pass
-                            except Exception:
-                                continue
-                        if changed:
-                            try:
-                                shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
-                            except Exception:
-                                pass
-                    finally:
-                        pythoncom.CoUninitialize()
+                    appdata = os.environ.get("APPDATA", "")
+                    if appdata:
+                        up_dir = (
+                            Path(appdata)
+                            / "Microsoft"
+                            / "Internet Explorer"
+                            / "Quick Launch"
+                            / "User Pinned"
+                        )
+                        tb_dir = up_dir / "TaskBar"
+                        if tb_dir.exists():
+                            for lnk in tb_dir.glob("*.lnk"):
+                                candidates.append(lnk)
+                        imp_dir = up_dir / "ImplicitAppShortcuts"
+                        if imp_dir.exists():
+                            for lnk in imp_dir.rglob("*.lnk"):
+                                candidates.append(lnk)
 
-                # Clean up older theme_icon*.ico files AFTER shortcuts point to target_ico
-                for old_ico in ico_dir.glob("theme_icon*.ico"):
-                    if old_ico != target_ico:
+                    changed = False
+                    if candidates:
+                        pythoncom.CoInitialize()
                         try:
-                            old_ico.unlink()
-                        except OSError:
-                            pass
-            except Exception:
-                pass
+                            shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+                            shell32.SHChangeNotify.argtypes = [
+                                wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p
+                            ]
+                            ws = win32com.client.Dispatch("WScript.Shell")
+                            desired = f"{target_ico},0"
+                            for lnk in candidates:
+                                if expected_gen != self._icon_sync_gen:
+                                    return
+                                try:
+                                    sc = ws.CreateShortcut(str(lnk))
+                                    tgt = (sc.TargetPath or "").lower()
+                                    if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
+                                        if sc.IconLocation != desired:
+                                            sc.IconLocation = desired
+                                            sc.Save()
+                                            changed = True
+                                            try:
+                                                # SHCNE_UPDATEITEM (0x2000), SHCNF_PATHW (0x0005)
+                                                shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(lnk)), None)
+                                            except Exception:
+                                                pass
+                                except Exception:
+                                    continue
+                            if changed:
+                                try:
+                                    shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+                                except Exception:
+                                    pass
+                        finally:
+                            pythoncom.CoUninitialize()
 
-        threading.Thread(target=_sync_shortcuts, args=(ico_path, base_dir), daemon=True).start()
+                    if expected_gen != self._icon_sync_gen:
+                        return
+                    # Clean up older theme_icon*.ico files AFTER shortcuts point to target_ico
+                    for old_ico in ico_dir.glob("theme_icon*.ico"):
+                        if old_ico != target_ico:
+                            try:
+                                old_ico.unlink()
+                            except OSError:
+                                pass
+                except Exception:
+                    pass
+
+        threading.Thread(target=_sync_shortcuts, args=(ico_path, base_dir, gen), daemon=True).start()
 
     def open_user_guide(self) -> None:
         dlg = UserGuideDialog(self)
@@ -747,6 +800,7 @@ class MainWindow(QMainWindow):
             if self._dashboard_dirty:
                 self._dashboard_dirty = False
                 self.dashboard_view.refresh()
+            self._refresh_view_theme_if_dirty(self.home_stack.currentWidget())
             if self.home_stack.currentWidget() is self.status_board_view:
                 self.status_board_view._sync_timer()
             self.home_stack.update()
@@ -764,21 +818,52 @@ class MainWindow(QMainWindow):
                 self.setWindowOpacity(1.0)
             # 3. Show the active RDP tab asynchronously
             if isinstance(active_widget, EmbeddedRdpTab):
+                self._refresh_view_theme_if_dirty(active_widget)
                 active_widget.set_ax_visible(True)
                 self._selected_server_id = active_widget.conn.id
                 self.sidebar.select_server(active_widget.conn.id)
             self.sidebar.set_active("dashboard")
 
     def _navigate(self, key: str) -> None:
-        selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
-
         self._last_home_section = key
         self.sidebar.set_active(key)
+        self._nav_seq += 1
+        seq = self._nav_seq
+
+        if key != "status":
+            self.status_board_view.stop_polling()
+        if key != "monitor":
+            self.monitor_view.stop_monitoring()
+
         if self.workspace_tabs.currentIndex() > 0:
             cur_w = self.workspace_tabs.currentWidget()
+            if isinstance(cur_w, EmbeddedRdpTab) and getattr(cur_w, "_child_hwnd", 0):
+                cur_w.set_ax_visible(False)
+                QTimer.singleShot(15, lambda k=key, s=seq: self._finish_navigate(k, s))
+                return
             if isinstance(cur_w, EmbeddedRdpTab):
                 cur_w.set_ax_visible(False)
-        self.workspace_tabs.setCurrentIndex(0)
+        self._finish_navigate(key, seq)
+
+    def _finish_navigate(self, key: str, seq: int) -> None:
+        if seq != self._nav_seq:
+            return
+        selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
+        if self.workspace_tabs.currentIndex() != 0:
+            self.workspace_tabs.setCurrentIndex(0)
+
+        target_map = {
+            "dashboard": self.dashboard_view,
+            "favorites": self.dashboard_view,
+            "status": self.status_board_view,
+            "ping": self.ping_view,
+            "ports": self.ports_view,
+            "monitor": self.monitor_view,
+            "search": self.search_view,
+            "alerts": self.alerts_view,
+        }
+        target_view = target_map.get(key)
+        self._refresh_view_theme_if_dirty(target_view)
 
         if key == "dashboard":
             self.dashboard_view.set_favorites_only(False)
@@ -942,10 +1027,7 @@ class MainWindow(QMainWindow):
             return
         self._selected_server_id = conn.id
         self.sidebar.select_server(conn.id)
-        self._last_home_section = "ping"
-        self.sidebar.set_active("ping")
-        self.workspace_tabs.setCurrentIndex(0)
-        self.home_stack.setCurrentWidget(self.ping_view)
+        self._navigate("ping")
         self.ping_view.target_server(conn, auto_start=True)
 
     def _open_ports_for(self, server_id: str) -> None:
@@ -954,10 +1036,7 @@ class MainWindow(QMainWindow):
             return
         self._selected_server_id = conn.id
         self.sidebar.select_server(conn.id)
-        self._last_home_section = "ports"
-        self.sidebar.set_active("ports")
-        self.workspace_tabs.setCurrentIndex(0)
-        self.home_stack.setCurrentWidget(self.ports_view)
+        self._navigate("ports")
         self.ports_view.target_server(conn, auto_start=True)
 
     def _open_monitor_for(self, server_id: str) -> None:
@@ -966,10 +1045,7 @@ class MainWindow(QMainWindow):
             return
         self._selected_server_id = conn.id
         self.sidebar.select_server(conn.id)
-        self._last_home_section = "monitor"
-        self.sidebar.set_active("monitor")
-        self.workspace_tabs.setCurrentIndex(0)
-        self.home_stack.setCurrentWidget(self.monitor_view)
+        self._navigate("monitor")
         self.monitor_view.target_server(conn, auto_start=True)
 
     def _open_search_for(self, server_id: str) -> None:
@@ -978,15 +1054,12 @@ class MainWindow(QMainWindow):
             return
         self._selected_server_id = conn.id
         self.sidebar.select_server(conn.id)
-        self._last_home_section = "search"
-        self.sidebar.set_active("search")
-        self.workspace_tabs.setCurrentIndex(0)
-        self.home_stack.setCurrentWidget(self.search_view)
+        self._navigate("search")
         self.search_view.target_server(conn)
 
     def closeEvent(self, event) -> None:
         import warnings
-        for tmr_attr in ("_startup_ping_timer", "_startup_wu_timer", "_translucency_timer"):
+        for tmr_attr in ("_startup_ping_timer", "_startup_wu_timer", "_translucency_timer", "_icon_sync_timer"):
             tmr = getattr(self, tmr_attr, None)
             if tmr is not None:
                 tmr.stop()

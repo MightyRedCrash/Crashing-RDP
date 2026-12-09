@@ -251,6 +251,7 @@ class ServerCard(QFrame):
         btn_more.setToolTip("Opciones (Ping, Puertos, Monitor, Editar...)")
         btn_more.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_more.clicked.connect(lambda: self._open_context_menu(btn_more))
+        self._btn_more = btn_more
         title_row.addWidget(btn_more)
         body.addLayout(title_row)
 
@@ -268,9 +269,71 @@ class ServerCard(QFrame):
 
         btn_connect = QPushButton(" Conectar")
         btn_connect.setObjectName("PrimaryBtn")
-        btn_connect.setIcon(svg_icon("play", Colors.ON_ACCENT, 11))
         btn_connect.setFixedHeight(28)
         btn_connect.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_connect.clicked.connect(self._on_connect)
+        self._btn_connect = btn_connect
+        self._apply_connect_style()
+        actions.addWidget(btn_connect, 1)
+
+        self._action_btns: list[tuple[str, QPushButton]] = []
+        for icon_name, tip, sig in (
+            ("activity", "Ping", self.ping_requested),
+            ("shield", "Puertos", self.ports_requested),
+            ("cpu", "Monitor", self.monitor_requested),
+        ):
+            btn = QPushButton()
+            btn.setObjectName("IconBtn")
+            btn.setFixedSize(28, 28)
+            btn.setIcon(svg_icon(icon_name, Colors.TEXT_MUTED, 14))
+            btn.setToolTip(tip)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, s=sig: self._emit_with_select(s))
+            actions.addWidget(btn)
+            self._action_btns.append((icon_name, btn))
+
+        self._last_update_result: Optional[UpdateCheckResult] = None
+        self.btn_win_update = QPushButton()
+        self.btn_win_update.setObjectName("IconBtn")
+        self.btn_win_update.setFixedSize(28, 28)
+        self.btn_win_update.setIcon(svg_icon("win_update", Colors.TEXT_MUTED, 14))
+        self.btn_win_update.setToolTip("Chequear Windows Update")
+        self.btn_win_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_win_update.clicked.connect(lambda: self._emit_with_select(self.check_updates_requested))
+        actions.addWidget(self.btn_win_update)
+
+        body.addLayout(actions)
+        body.addSpacing(5)
+
+        self.lbl_update_console = QLabel("> Windows Update: pendiente de chequeo")
+        self.lbl_update_console.setObjectName("Mono")
+        self.lbl_update_console.setToolTip("Estado de Windows Update sin abrir sesión RDP")
+        self.lbl_update_console.setFixedHeight(22)
+        self.lbl_update_console.setStyleSheet(
+            "background-color: rgba(8, 12, 20, 0.72); color: #94A3B8; "
+            "border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 5px; "
+            "padding: 2px 7px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10.5px;"
+        )
+        body.addWidget(self.lbl_update_console)
+        root.addLayout(body)
+
+    def _emit_with_select(self, sig) -> None:
+        self.selected.emit(self.conn.id)
+        sig.emit(self.conn.id)
+
+    def _on_connect(self) -> None:
+        self.selected.emit(self.conn.id)
+        self.connect_requested.emit(self.conn.id)
+
+    def _refresh_fav_icon(self) -> None:
+        if self.conn.is_favorite:
+            self.btn_fav.setIcon(svg_icon("star_filled", Colors.WARNING, 15))
+        else:
+            self.btn_fav.setIcon(svg_icon("star", Colors.TEXT_SECONDARY, 15))
+
+    def _apply_connect_style(self) -> None:
+        btn_connect = self._btn_connect
+        btn_connect.setIcon(svg_icon("play", Colors.ON_ACCENT, 11))
         if Colors.IS_AERO:
             btn_connect.setStyleSheet(
                 f"QPushButton {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
@@ -323,60 +386,20 @@ class ServerCard(QFrame):
                 f"font-weight: 600; font-size: 12px; padding: 2px 10px; }}"
                 f"QPushButton:hover {{ background-color: {Colors.ACCENT_HOVER}; }}"
             )
-        btn_connect.clicked.connect(self._on_connect)
-        actions.addWidget(btn_connect, 1)
 
-        for icon_name, tip, sig in (
-            ("activity", "Ping", self.ping_requested),
-            ("shield", "Puertos", self.ports_requested),
-            ("cpu", "Monitor", self.monitor_requested),
-        ):
-            btn = QPushButton()
-            btn.setObjectName("IconBtn")
-            btn.setFixedSize(28, 28)
+    def refresh_theme(self) -> None:
+        """Updates colors and icons in-place without destroying/recreating cards."""
+        self.lbl_name.setStyleSheet(f"font-size: 13.5px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
+        self.lbl_addr.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_MUTED};")
+        self._btn_more.setIcon(svg_icon("dots", Colors.TEXT_SECONDARY, 14))
+        self._refresh_fav_icon()
+        self._apply_connect_style()
+        for icon_name, btn in self._action_btns:
             btn.setIcon(svg_icon(icon_name, Colors.TEXT_MUTED, 14))
-            btn.setToolTip(tip)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, s=sig: self._emit_with_select(s))
-            actions.addWidget(btn)
-
-        self.btn_win_update = QPushButton()
-        self.btn_win_update.setObjectName("IconBtn")
-        self.btn_win_update.setFixedSize(28, 28)
-        self.btn_win_update.setIcon(svg_icon("win_update", Colors.TEXT_MUTED, 14))
-        self.btn_win_update.setToolTip("Chequear Windows Update")
-        self.btn_win_update.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_win_update.clicked.connect(lambda: self._emit_with_select(self.check_updates_requested))
-        actions.addWidget(self.btn_win_update)
-
-        body.addLayout(actions)
-        body.addSpacing(5)
-
-        self.lbl_update_console = QLabel("> Windows Update: pendiente de chequeo")
-        self.lbl_update_console.setObjectName("Mono")
-        self.lbl_update_console.setToolTip("Estado de Windows Update sin abrir sesión RDP")
-        self.lbl_update_console.setFixedHeight(22)
-        self.lbl_update_console.setStyleSheet(
-            "background-color: rgba(8, 12, 20, 0.72); color: #94A3B8; "
-            "border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 5px; "
-            "padding: 2px 7px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10.5px;"
-        )
-        body.addWidget(self.lbl_update_console)
-        root.addLayout(body)
-
-    def _emit_with_select(self, sig) -> None:
-        self.selected.emit(self.conn.id)
-        sig.emit(self.conn.id)
-
-    def _on_connect(self) -> None:
-        self.selected.emit(self.conn.id)
-        self.connect_requested.emit(self.conn.id)
-
-    def _refresh_fav_icon(self) -> None:
-        if self.conn.is_favorite:
-            self.btn_fav.setIcon(svg_icon("star_filled", Colors.WARNING, 15))
+        if self._last_update_result is not None:
+            self.set_update_status(self._last_update_result)
         else:
-            self.btn_fav.setIcon(svg_icon("star", Colors.TEXT_SECONDARY, 15))
+            self.btn_win_update.setIcon(svg_icon("win_update", Colors.TEXT_MUTED, 14))
 
     def set_online_status(self, online: bool, latency_ms: Optional[float]) -> None:
         if online:
@@ -396,6 +419,7 @@ class ServerCard(QFrame):
             )
 
     def set_update_status(self, result: UpdateCheckResult) -> None:
+        self._last_update_result = result
         self.lbl_update_console.setText(result.summary)
         self.lbl_update_console.setToolTip(result.detail or result.summary)
         st = result.status

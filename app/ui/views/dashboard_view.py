@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -116,11 +116,20 @@ class DashboardView(QWidget):
         )
         self.btn_ping_all.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 15))
         self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
-        self.refresh()
+        if hasattr(self, "_lbl_stats") and self._lbl_stats is not None:
+            self._lbl_stats.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
+        if self._cards:
+            for card in self._cards.values():
+                card.refresh_theme()
+        else:
+            self.refresh()
 
     def set_favorites_only(self, fav_only: bool) -> None:
-        self._favorites_only = fav_only
+        fav_only = bool(fav_only)
         self.lbl_title.setText("Favoritos" if fav_only else "Conexiones")
+        if self._favorites_only == fav_only and (self._cards or self.grid_layout.count() > 0):
+            return
+        self._favorites_only = fav_only
         self.refresh()
 
     def set_search_query(self, text: str) -> None:
@@ -156,7 +165,9 @@ class DashboardView(QWidget):
         favs = sum(1 for c in all_conns if c.is_favorite)
         stats = QLabel(f"{total} servidores · {favs} favoritos")
         stats.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
+        self._lbl_stats = stats
         self.filter_bar.addWidget(stats)
+        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def refresh(self) -> None:
         all_conns = self.store.all()
@@ -189,6 +200,7 @@ class DashboardView(QWidget):
 
         if not filtered:
             self._render_empty_state(bool(all_conns))
+            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
             return
 
         cols = max(1, (max(640, self.width() - 60)) // 320)
@@ -218,6 +230,7 @@ class DashboardView(QWidget):
             row, col = divmod(idx, cols)
             self.grid_layout.addWidget(card, row, col)
             self._cards[conn.id] = card
+        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _render_empty_state(self, has_any_servers: bool) -> None:
         box = QFrame()

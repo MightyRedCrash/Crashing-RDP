@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEasingCurve, QEvent, QPropertyAnimation, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
@@ -81,6 +81,7 @@ class CollapsibleSidebar(QWidget):
         self.fav_layout.setContentsMargins(0, 0, 0, 0)
         self.fav_layout.setSpacing(2)
         self.fav_layout.addStretch(1)
+        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
         self.fav_scroll.setWidget(self.fav_container)
         root.addWidget(self.fav_scroll, 1)
 
@@ -111,19 +112,29 @@ class CollapsibleSidebar(QWidget):
         layout.addWidget(btn)
         self._nav_buttons[key] = (btn, label, icon_name)
 
-    def set_active(self, key: str) -> None:
+    def set_active(self, key: str, force: bool = False) -> None:
         self._active_key = key
         for k, (btn, _label, icon_name) in self._nav_buttons.items():
             is_act = k == key
-            btn.setProperty("active", "true" if is_act else "false")
+            want_prop = "true" if is_act else "false"
+            prop_changed = btn.property("active") != want_prop
+            if prop_changed:
+                btn.setProperty("active", want_prop)
             icon_col = "#FF1E2D" if icon_name == "alert_excl" else (Colors.ACCENT if is_act else Colors.TEXT_SECONDARY)
-            btn.setIcon(svg_icon(icon_name, icon_col, 16))
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
+            if prop_changed or force:
+                btn.setIcon(svg_icon(icon_name, icon_col, 16))
+            if prop_changed:
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
 
     def refresh_theme(self) -> None:
-        self.set_active(self._active_key)
-        self._rebuild_favorites_list()
+        self.set_active(self._active_key, force=True)
+        for idx in range(self.fav_layout.count()):
+            w = self.fav_layout.itemAt(idx).widget()
+            if isinstance(w, QPushButton):
+                w.setIcon(svg_icon("star_filled", Colors.WARNING, 12))
+            elif isinstance(w, QLabel):
+                w.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_MUTED}; padding: 4px 6px;")
 
     def set_rdp_session_count(self, count: int) -> None:
         self._rdp_count = count
@@ -180,6 +191,7 @@ class CollapsibleSidebar(QWidget):
                 )
                 self.fav_layout.addWidget(row)
         self.fav_layout.addStretch(1)
+        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _open_fav_menu(self, anchor: QPushButton, pos, server_id: str) -> None:
         menu = QMenu(self)

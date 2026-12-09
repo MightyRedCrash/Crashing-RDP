@@ -185,6 +185,10 @@ class MiniSparklineWidget(QWidget):
         self.setMinimumHeight(52)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
+    def set_color(self, hex_color: str) -> None:
+        self._color = QColor(hex_color)
+        self.update()
+
     def add_point(self, value: float, formatted_text: str) -> None:
         self._values.append(max(0.0, float(value)))
         self._value_text = formatted_text

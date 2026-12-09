@@ -1571,11 +1571,19 @@ def _safe_qcolor(val: str, fallback: str = "#131722") -> QColor:
     return QColor(fallback)
 
 
-def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blue") -> None:
-    """Applies palette and QSS dynamically to the running QApplication."""
-    configure_colors(theme_id, accent_id)
+def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blue", force: bool = False) -> None:
+    """Applies palette and QSS dynamically to the running QApplication without resetting style needlessly."""
+    tid = theme_id if theme_id in THEME_PRESETS else "dark"
+    aid = accent_id if accent_id in ACCENT_PRESETS else "blue"
+    if not force and getattr(app, "_crdp_last_theme_key", None) == (tid, aid):
+        return
+
+    configure_colors(tid, aid)
     _ICON_CACHE.clear()
-    app.setStyle("Fusion")
+    if not getattr(app, "_crdp_fusion_applied", False):
+        app.setStyle("Fusion")
+        app._crdp_fusion_applied = True
+    app._crdp_last_theme_key = (tid, aid)
 
     pal = QPalette()
     pal.setColor(QPalette.ColorRole.Window, _safe_qcolor(Colors.BG_BASE, "#0B0D12"))

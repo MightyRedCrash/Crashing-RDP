@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QMouseEvent, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -60,6 +60,7 @@ class _MetricMiniBar(QWidget):
         top.setContentsMargins(0, 0, 0, 0)
         lbl = QLabel(label)
         lbl.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY}; font-weight: 500;")
+        self._lbl_title = lbl
         self.lbl_val = QLabel("--")
         self.lbl_val.setObjectName("Mono")
         self.lbl_val.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_PRIMARY};")
@@ -72,8 +73,15 @@ class _MetricMiniBar(QWidget):
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
         self.bar.setTextVisible(False)
+        self._last_pct = 0.0
         self._apply_bar_style(self._base_color)
         lay.addWidget(self.bar)
+
+    def refresh_theme(self, base_color: str) -> None:
+        self._base_color = base_color
+        self._lbl_title.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY}; font-weight: 500;")
+        self.lbl_val.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_PRIMARY};")
+        self._apply_bar_style(_bar_color(self._last_pct, self._base_color))
 
     def _apply_bar_style(self, color: str) -> None:
         self.bar.setStyleSheet(
@@ -84,6 +92,7 @@ class _MetricMiniBar(QWidget):
 
     def set_metric(self, percent: float, text: str) -> None:
         pct = max(0.0, min(100.0, float(percent)))
+        self._last_pct = pct
         self.bar.setValue(int(round(pct)))
         self.lbl_val.setText(text)
         self._apply_bar_style(_bar_color(pct, self._base_color))
@@ -388,6 +397,7 @@ class _CompactStatusTile(QFrame):
         btn_exp.setToolTip("Agrandar vista detallada")
         btn_exp.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_exp.clicked.connect(lambda: self.expand_requested.emit(self.conn.id))
+        self._btn_exp = btn_exp
         hdr.addWidget(btn_exp)
 
         btn_unpin = QPushButton()
@@ -397,6 +407,7 @@ class _CompactStatusTile(QFrame):
         btn_unpin.setToolTip("Quitar del panel")
         btn_unpin.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_unpin.clicked.connect(lambda: self.unpin_requested.emit(self.conn.id))
+        self._btn_unpin = btn_unpin
         hdr.addWidget(btn_unpin)
         root.addWidget(self.header_bar)
 
@@ -475,6 +486,7 @@ class _CompactStatusTile(QFrame):
         self.lbl_foot.setStyleSheet(f"font-size: 10.5px; color: {Colors.TEXT_MUTED};")
         foot.addWidget(self.lbl_foot, 1)
 
+        self._btn_rdp: Optional[QPushButton] = None
         if conn.id != _LOCAL_PIN_ID:
             btn_rdp = QPushButton()
             btn_rdp.setObjectName("IconBtn")
@@ -483,6 +495,7 @@ class _CompactStatusTile(QFrame):
             btn_rdp.setToolTip("Conectar RDP")
             btn_rdp.setCursor(Qt.CursorShape.PointingHandCursor)
             btn_rdp.clicked.connect(lambda: self.connect_requested.emit(self.conn.id))
+            self._btn_rdp = btn_rdp
             foot.addWidget(btn_rdp)
 
         self.grip = _TileResizeGrip(self)
@@ -605,6 +618,37 @@ class _CompactStatusTile(QFrame):
             self.expand_requested.emit(self.conn.id)
             return
         super().mouseDoubleClickEvent(event)
+
+    def refresh_theme(self) -> None:
+        """Refreshes tile fonts, icons, bars, and sparkline colors in-place without recreating tiles."""
+        if self._last_metrics is not None and self._last_metrics.error:
+            dot_col = Colors.DANGER
+        elif self._last_metrics is not None:
+            dot_col = Colors.SUCCESS
+        else:
+            dot_col = Colors.WARNING
+        self.lbl_dot.setStyleSheet(f"color: {dot_col}; font-size: 11px;")
+        self.lbl_name.setStyleSheet(f"font-size: 13.5px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
+        self._btn_exp.setIcon(svg_icon("maximize", Colors.CYAN, 13))
+        self._btn_unpin.setIcon(svg_icon("close", Colors.TEXT_MUTED, 12))
+        self.lbl_meta.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_MUTED};")
+        self.clock_badge.setStyleSheet(
+            f"QFrame {{ background-color: {Colors.BG_ELEVATED}; "
+            f"border: 1px solid {Colors.BORDER_SUBTLE}; border-radius: 4px; }}"
+        )
+        self.lbl_clock_ico.setPixmap(svg_pixmap("clock", Colors.CYAN, 11))
+        self.lbl_clock.setStyleSheet(
+            f"font-size: 10.5px; font-weight: 600; color: {Colors.CYAN}; border: none; background: transparent;"
+        )
+        self.bar_cpu.refresh_theme(Colors.ACCENT)
+        self.bar_ram.refresh_theme(Colors.CYAN)
+        self.bar_disk.refresh_theme(Colors.SUCCESS)
+        self.lbl_extra_hw.setStyleSheet(f"font-size: 10.5px; color: {Colors.TEXT_SECONDARY}; padding-top: 2px;")
+        self.mini_rx.set_color(Colors.CYAN)
+        self.mini_tx.set_color(Colors.TX_COLOR)
+        self.lbl_foot.setStyleSheet(f"font-size: 10.5px; color: {Colors.TEXT_MUTED};")
+        if self._btn_rdp is not None:
+            self._btn_rdp.setIcon(svg_icon("monitor", Colors.TEXT_SECONDARY, 13))
 
     def apply_metrics(
         self,
@@ -1174,7 +1218,11 @@ class StatusBoardView(QWidget):
         self.detail_view.spark_tx.set_color(Colors.TX_COLOR)
         self.detail_view.lbl_rx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.CYAN};")
         self.detail_view.lbl_tx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.TX_COLOR};")
-        self.refresh()
+        if self._tiles:
+            for tile in self._tiles.values():
+                tile.refresh_theme()
+        else:
+            self.refresh()
 
     def _pinned_servers(self) -> list[ServerConnection]:
         items: list[ServerConnection] = []
@@ -1253,6 +1301,7 @@ class StatusBoardView(QWidget):
 
         if self._expanded_id and self._expanded_id not in {c.id for c in pinned}:
             self.collapse_detail()
+        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _max_tile_width(self) -> int:
         return max(340, self.scroll.viewport().width() - 12)

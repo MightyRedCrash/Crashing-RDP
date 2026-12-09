@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -213,11 +213,8 @@ class AntigravityTitleBar(QWidget):
             mark = "✓ " if is_active_grp else "   "
             ico_col = Colors.ACCENT if is_active_grp else Colors.TEXT_SECONDARY
             target_style = Colors.CURRENT_THEME if is_active_grp else grp["default_style"]
-            menu.addAction(
-                svg_icon(grp["icon"], ico_col, 14),
-                f"{mark}{grp['label']}",
-                lambda t=target_style: self.theme_changed.emit(t),
-            )
+            act = menu.addAction(svg_icon(grp["icon"], ico_col, 14), f"{mark}{grp['label']}")
+            act.setData(("theme", target_style))
 
         if Colors.SUPPORTS_ACCENT:
             menu.addSeparator()
@@ -226,11 +223,8 @@ class AntigravityTitleBar(QWidget):
 
             for aid, ameta in ACCENT_PRESETS.items():
                 mark = "✓ " if aid == Colors.CURRENT_ACCENT else "   "
-                menu.addAction(
-                    svg_icon("dot", ameta["swatch"], 13),
-                    f"{mark}{ameta['label']}",
-                    lambda a=aid: self.accent_changed.emit(a),
-                )
+                act = menu.addAction(svg_icon("dot", ameta["swatch"], 13), f"{mark}{ameta['label']}")
+                act.setData(("accent", aid))
         elif len(active_group["styles"]) > 1:
             menu.addSeparator()
             hdr_s = menu.addAction(f"Estilo ({active_group['label']})")
@@ -241,13 +235,18 @@ class AntigravityTitleBar(QWidget):
                 is_cur = sid == Colors.CURRENT_THEME
                 mark = "✓ " if is_cur else "   "
                 ico_col = Colors.ACCENT if is_cur else Colors.TEXT_SECONDARY
-                menu.addAction(
-                    svg_icon(smeta["icon"], ico_col, 14),
-                    f"{mark}{smeta['label']}",
-                    lambda s=sid: self.theme_changed.emit(s),
-                )
+                act = menu.addAction(svg_icon(smeta["icon"], ico_col, 14), f"{mark}{smeta['label']}")
+                act.setData(("theme", sid))
 
-        menu.exec(self.btn_theme.mapToGlobal(QPoint(0, self.btn_theme.height() + 4)))
+        chosen = menu.exec(self.btn_theme.mapToGlobal(QPoint(0, self.btn_theme.height() + 4)))
+        payload = chosen.data() if chosen is not None else None
+        menu.deleteLater()
+        if isinstance(payload, tuple) and len(payload) == 2:
+            kind, val = payload
+            if kind == "theme":
+                QTimer.singleShot(0, lambda v=val: self.theme_changed.emit(v))
+            elif kind == "accent":
+                QTimer.singleShot(0, lambda v=val: self.accent_changed.emit(v))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
