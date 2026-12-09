@@ -1,0 +1,249 @@
+"""Minimalist collapsible Antigravity-style navigation sidebar."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core.models import ServerConnection
+from app.ui.theme import Colors, svg_icon
+
+
+class CollapsibleSidebar(QWidget):
+    """Slim expandable/collapsible left navigation rail."""
+
+    navigate_requested = Signal(str)
+    server_selected = Signal(str)
+    connect_server_requested = Signal(str)
+    edit_server_requested = Signal(str)
+    rename_server_requested = Signal(str)
+
+    EXPANDED_WIDTH = 214
+    COLLAPSED_WIDTH = 52
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("Sidebar")
+        self._expanded = True
+        self._active_key = "dashboard"
+        self._servers: list[ServerConnection] = []
+        self._selected_server_id: Optional[str] = None
+        self._rdp_count = 0
+
+        self.setMinimumWidth(self.EXPANDED_WIDTH)
+        self.setMaximumWidth(self.EXPANDED_WIDTH)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(7, 8, 7, 8)
+        root.setSpacing(3)
+
+        self._nav_buttons: dict[str, tuple[QPushButton, str, str]] = {}
+        self._add_nav_button(root, "dashboard", "Conexiones", "grid")
+        self._add_nav_button(root, "favorites", "Favoritos", "star")
+        self._add_nav_button(root, "status", "Panel de Estado", "layout")
+        self._add_nav_button(root, "rdp", "Sesiones", "monitor")
+
+        root.addWidget(self._make_divider())
+
+        self.lbl_srv_section = QLabel("SERVIDOR")
+        self.lbl_srv_section.setObjectName("SectionLabel")
+        self.lbl_srv_section.setContentsMargins(6, 2, 0, 2)
+        root.addWidget(self.lbl_srv_section)
+
+        self.server_combo = QComboBox()
+        self.server_combo.setPlaceholderText("Servidor...")
+        self.server_combo.setFixedHeight(30)
+        self.server_combo.currentIndexChanged.connect(self._on_combo_changed)
+        root.addWidget(self.server_combo)
+
+        self._add_nav_button(root, "ping", "Ping", "activity")
+        self._add_nav_button(root, "ports", "Puertos", "shield")
+        self._add_nav_button(root, "monitor", "Monitor", "cpu")
+        self._add_nav_button(root, "search", "Búsqueda", "search")
+
+        root.addWidget(self._make_divider())
+
+        self.lbl_fav_section = QLabel("FAVORITOS")
+        self.lbl_fav_section.setObjectName("SectionLabel")
+        self.lbl_fav_section.setContentsMargins(6, 2, 0, 2)
+        root.addWidget(self.lbl_fav_section)
+
+        self.fav_scroll = QScrollArea()
+        self.fav_scroll.setWidgetResizable(True)
+        self.fav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.fav_container = QWidget()
+        self.fav_container.setStyleSheet("background: transparent;")
+        self.fav_layout = QVBoxLayout(self.fav_container)
+        self.fav_layout.setContentsMargins(0, 0, 0, 0)
+        self.fav_layout.setSpacing(2)
+        self.fav_layout.addStretch(1)
+        self.fav_scroll.setWidget(self.fav_container)
+        root.addWidget(self.fav_scroll, 1)
+
+        self._anim_min = QPropertyAnimation(self, b"minimumWidth")
+        self._anim_max = QPropertyAnimation(self, b"maximumWidth")
+        for anim in (self._anim_min, self._anim_max):
+            anim.setDuration(170)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        self.set_active("dashboard")
+
+    def _make_divider(self) -> QFrame:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background-color: {Colors.BORDER_SUBTLE}; margin: 4px 2px;")
+        return line
+
+    def _add_nav_button(self, layout: QVBoxLayout, key: str, label: str, icon_name: str) -> None:
+        btn = QPushButton(f"  {label}")
+        btn.setObjectName("NavBtn")
+        btn.setIcon(svg_icon(icon_name, Colors.TEXT_SECONDARY, 16))
+        btn.setIconSize(QSize(16, 16))
+        btn.setToolTip(label)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setFixedHeight(34)
+        btn.clicked.connect(lambda _=False, k=key: self.navigate_requested.emit(k))
+        layout.addWidget(btn)
+        self._nav_buttons[key] = (btn, label, icon_name)
+
+    def set_active(self, key: str) -> None:
+        self._active_key = key
+        for k, (btn, _label, icon_name) in self._nav_buttons.items():
+            is_act = k == key
+            btn.setProperty("active", "true" if is_act else "false")
+            btn.setIcon(svg_icon(icon_name, Colors.ACCENT if is_act else Colors.TEXT_SECONDARY, 16))
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def refresh_theme(self) -> None:
+        self.set_active(self._active_key)
+        self._rebuild_favorites_list()
+
+    def set_rdp_session_count(self, count: int) -> None:
+        self._rdp_count = count
+        btn, base_label, _icon = self._nav_buttons["rdp"]
+        if self._expanded:
+            suffix = f" ({count})" if count > 0 else ""
+            btn.setText(f"  {base_label}{suffix}")
+        else:
+            btn.setText("")
+
+    def set_servers(self, servers: list[ServerConnection], selected_id: Optional[str] = None) -> None:
+        self._servers = list(servers)
+        self.server_combo.blockSignals(True)
+        self.server_combo.clear()
+        for srv in self._servers:
+            self.server_combo.addItem(srv.name or srv.host, srv.id)
+
+        target_id = selected_id or self._selected_server_id
+        idx_to_select = -1
+        if target_id:
+            for i in range(self.server_combo.count()):
+                if self.server_combo.itemData(i) == target_id:
+                    idx_to_select = i
+                    break
+        if idx_to_select == -1 and self.server_combo.count() > 0:
+            idx_to_select = 0
+        if idx_to_select >= 0:
+            self.server_combo.setCurrentIndex(idx_to_select)
+            self._selected_server_id = self.server_combo.itemData(idx_to_select)
+        else:
+            self._selected_server_id = None
+        self.server_combo.blockSignals(False)
+
+        self._rebuild_favorites_list()
+
+    def select_server(self, server_id: str) -> None:
+        for i in range(self.server_combo.count()):
+            if self.server_combo.itemData(i) == server_id:
+                self.server_combo.blockSignals(True)
+                self.server_combo.setCurrentIndex(i)
+                self.server_combo.blockSignals(False)
+                self._selected_server_id = server_id
+                return
+
+    def _on_combo_changed(self, index: int) -> None:
+        sid = self.server_combo.itemData(index) if index >= 0 else None
+        self._selected_server_id = sid
+        if sid:
+            self.server_selected.emit(sid)
+
+    def _rebuild_favorites_list(self) -> None:
+        while self.fav_layout.count() > 0:
+            item = self.fav_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+
+        favs = [s for s in self._servers if s.is_favorite]
+        if not favs:
+            empty = QLabel("Sin favoritos")
+            empty.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_MUTED}; padding: 4px 6px;")
+            self.fav_layout.addWidget(empty)
+        else:
+            for srv in favs:
+                row = QPushButton(f"  {srv.name or srv.host}")
+                row.setObjectName("NavBtn")
+                row.setIcon(svg_icon("star_filled", Colors.WARNING, 12))
+                row.setFixedHeight(30)
+                row.setToolTip(f"Conectar a {srv.display_address} · Clic derecho para renombrar o editar")
+                row.setCursor(Qt.CursorShape.PointingHandCursor)
+                row.clicked.connect(lambda _=False, sid=srv.id: self._on_fav_clicked(sid))
+                row.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                row.customContextMenuRequested.connect(
+                    lambda pos, btn=row, sid=srv.id: self._open_fav_menu(btn, pos, sid)
+                )
+                self.fav_layout.addWidget(row)
+        self.fav_layout.addStretch(1)
+
+    def _open_fav_menu(self, anchor: QPushButton, pos, server_id: str) -> None:
+        menu = QMenu(self)
+        menu.addAction(svg_icon("monitor", Colors.ACCENT, 14), "Conectar RDP", lambda: self.connect_server_requested.emit(server_id))
+        menu.addAction(svg_icon("tag", Colors.CYAN, 14), "Renombrar alias...", lambda: self.rename_server_requested.emit(server_id))
+        menu.addAction(svg_icon("edit", Colors.TEXT_SECONDARY, 14), "Editar conexión", lambda: self.edit_server_requested.emit(server_id))
+        menu.exec(anchor.mapToGlobal(pos))
+
+    def _on_fav_clicked(self, server_id: str) -> None:
+        self.select_server(server_id)
+        self.server_selected.emit(server_id)
+        self.connect_server_requested.emit(server_id)
+
+    def toggle_expanded(self) -> None:
+        self._expanded = not self._expanded
+        target_w = self.EXPANDED_WIDTH if self._expanded else self.COLLAPSED_WIDTH
+
+        self._anim_min.stop()
+        self._anim_max.stop()
+        self._anim_min.setStartValue(self.width())
+        self._anim_min.setEndValue(target_w)
+        self._anim_max.setStartValue(self.width())
+        self._anim_max.setEndValue(target_w)
+        self._anim_min.start()
+        self._anim_max.start()
+
+        self.lbl_srv_section.setVisible(self._expanded)
+        self.server_combo.setVisible(self._expanded)
+        self.lbl_fav_section.setVisible(self._expanded)
+        self.fav_scroll.setVisible(self._expanded)
+
+        for key, (btn, label, _icon_name) in self._nav_buttons.items():
+            if self._expanded:
+                suffix = f" ({self._rdp_count})" if key == "rdp" and self._rdp_count > 0 else ""
+                btn.setText(f"  {label}{suffix}")
+                btn.setStyleSheet("")
+            else:
+                btn.setText("")
+                btn.setStyleSheet("text-align: center; padding: 6px 0px;")

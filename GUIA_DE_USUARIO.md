@@ -1,0 +1,88 @@
+# Guía de Usuario — Crashing-RDP Versión 2.5.7
+
+**Crashing-RDP** es una herramienta portable de administración de escritorios remotos (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
+
+---
+
+## 1. Inicio rápido y forma de uso
+- **Ejecución portable**: descomprimí y ejecutá `Crashing-RDP.exe`. No requiere Python ni instalación. Toda la configuración se guarda en la carpeta `data/` al lado del ejecutable.
+- **Agregar conexiones**: hacé clic en **+ Nueva** (`Ctrl+N`), ingresá el **Alias/Nombre**, **Host o IP**, puerto (`3389`), grupo y credenciales opcionales.
+- **Renombrar alias**: podés cambiar el nombre visual de cualquier servidor sin modificar su IP/host real desde:
+  - El menú `⋮` de su tarjeta en Inicio → **Renombrar alias...**
+  - Clic derecho en un servidor de **Favoritos** en la barra lateral → **Renombrar alias...**
+  - El menú `⋮` dentro de una pestaña RDP abierta → **Renombrar alias...**
+- **Favoritos y búsqueda**: marcá con ★ los servidores frecuentes para acceder desde la barra lateral; usá `Ctrl+F` en Inicio para filtrar por alias, IP, usuario, grupo o notas.
+
+---
+
+## 2. Conexión RDP y controles avanzados
+Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `RdpHost.exe` (WinForms AxHost sobre `mstscax.dll`) con DPI Per-Monitor V2 y ajuste automático de resolución.
+
+### Tecla Windows y atajos inteligentes (Local vs Remoto)
+- **Clic dentro del escritorio remoto**: el indicador cambia a **Remoto**. Al presionar la tecla **Windows** se abre el Menú Inicio del servidor remoto (también soporta `Win+R`, `Win+E`, `Win+D`, `Alt+Tab` y `Ctrl+Shift+Esc`).
+- **Clic fuera del escritorio remoto**: el indicador vuelve a **Local** y todos los atajos regresan inmediatamente a tu computadora.
+
+### Botón Anti-inactividad (`Zz` tachado)
+- Ubicado en la barra superior de cada pestaña RDP.
+- Al activarlo (icono resaltado en verde), envía cada **45 segundos** un micro-movimiento silencioso de **1 píxel** dentro de la sesión remota cuando no estás operando activamente esa ventana.
+- **No afecta tu productividad**: no hace clic, no escribe, no roba foco y no mueve el mouse físico de tu PC local, pero evita el cierre por inactividad de Windows Server / RDS mientras la pestaña siga abierta.
+
+### Controles de la barra de sesión
+1. **Local / Remoto**: indicador y selector manual del destino de teclas especiales.
+2. **Zz tachado**: activa/desactiva el modo anti-inactividad para esa conexión.
+3. **Capturar miniatura**: guarda una vista previa actualizada para la tarjeta de Inicio.
+4. **Bloc de notas compartido**: abre el panel lateral de notas e historial de portapapeles de ese servidor.
+5. **Reconectar**: reinicia la sesión al instante sin bloquear la interfaz.
+6. **Menú `⋮`**: Ping, Puertos, Monitor, Menú Inicio remoto, Ajustar resolución, Pantalla completa, Renombrar alias, Cambiar credenciales, Abrir en `mstsc.exe` externo y Desconectar.
+
+---
+
+## 3. Bloc de notas compartido e historial de portapapeles
+- Cada servidor tiene su propio bloc de notas e historial de portapapeles (hasta 60 entradas recientes), accesible desde el botón entre **Capturar miniatura** y **Reconectar**.
+- Las notas se guardan automáticamente y se integran con la búsqueda global.
+- Presioná `Ctrl+F` dentro de una pestaña RDP para filtrar rápidamente el historial de portapapeles de ese servidor.
+- Al borrar un servidor, sus notas e historial se eliminan automáticamente del disco.
+
+---
+
+## 4. Panel de Estado y Monitoreo sin agente
+Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)** y la **hora actual real de cada servidor** sin instalar agentes.
+
+- **Reloj por servidor**: cada tarjeta muestra una insignia con la hora actual del sistema operativo remoto (`Win32_OperatingSystem.LocalDateTime`) y corrige el cálculo de `Uptime` entre zonas horarias distintas.
+- **Redimensionar y reordenar**: arrastrá la esquina inferior derecha de un recuadro para cambiar su tamaño (al estirarlo verticalmente muestra CPU y detalle de discos) o arrastralo desde su barra superior para moverlo a cualquier posición.
+- **Botón Reacomodar**: limpia tamaños y orden manuales en un clic, acomodando todos los servidores fijados en una grilla responsiva uniforme.
+- **Frecuencia configurable**: refresco por defecto cada `2s`, ajustable en vivo a `1s`, `2s` o `5s`.
+- **Protocolos remotos (en cascada)**:
+  1. WMI / DCOM endurecido (`PktPrivacy` KB5004442 + autoridad `ntlmdomain:`)
+  2. PowerShell CIM / DCOM
+  3. WinRM HTTP (`5985`) y WinRM HTTPS (`5986`)
+- **PCs fuera de dominio (Workgroup)**: si WMI está bloqueado por firewall y usás WinRM, ejecutá una sola vez como Administrador:
+  ```powershell
+  # En tu PC:
+  Set-Item WSMan:\localhost\Client\TrustedHosts -Value "*" -Force
+  # En el servidor Windows destino:
+  Enable-PSRemoting -Force
+  ```
+
+---
+
+## 5. Diagnóstico de red
+- **Ping ICMP nativo**: basado en `iphlpapi.dll` (`IcmpSendEcho`), con gráfica en vivo, RTT actual/promedio/mín/máx, pérdida de paquetes y **Jitter**.
+- **Escáner de Puertos TCP**: escaneo paralelo que reporta puertos **abiertos y cerrados**, servicio, latencia y banner TCP, con presets listos y rangos personalizados.
+
+---
+
+## 6. Seguridad y privacidad
+- **Cifrado Windows DPAPI (`CurrentUser`)**: contraseñas (`data/connections.json`), notas e historial de portapapeles (`data/notes/<id>.json`) se cifran con `CryptProtectData` vinculado a tu sesión de Windows. Si copiás `data/` a otra PC, los secretos no pueden descifrarse y deberás reingresar la clave una vez.
+- **WMI endurecido**: siempre aplica `AuthenticationLevel = 6 (PktPrivacy)`.
+- **Cero telemetría**: no se conecta a ningún servicio externo; todo el tráfico es estrictamente local entre tu PC y tus servidores.
+- **Escritura atómica y tolerancia a fallos**: los archivos JSON se escriben vía `.tmp → .json` y toleran archivos truncados o corruptos sin crashear el inicio.
+
+---
+
+## 7. Perks, personalización y atajos
+- **6 temas visuales**: **Default**, **Valves** (*Aperture* y *Black Mesa*), **Retro**, **2007** (*Aero* y *Dark OBC* translúcidos en HUD), **Vape VI** y **Frost Throne** (Warcraft III: The Frozen Throne con animación de nieve inferior en el HUD).
+- **5 colores de énfasis** (en **Default**): *Azul original*, *Verde*, *Rojo*, *Amarillo* y **Magenta**.
+- **Logo y logotipo adaptables**: el logo de la barra superior, su tipografía y el ícono de ventana/barra de tareas (y acceso directo del Escritorio si existe) se adaptan en vivo al tema y color elegidos.
+- **Arquitectura anticongelamiento**: retiro asíncrono de hilos de red y cierre en segundo plano de subprocesos RDP (`< 10 ms` en hilo gráfico incluso con servidores caídos).
+- **Atajos**: `Ctrl+N` (Nueva conexión), `Ctrl+F` (Buscar), `Ctrl+B` (Barra lateral), `Esc` (Cerrar vista ampliada), `F1` (Guía de Usuario).

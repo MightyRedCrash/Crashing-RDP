@@ -1,0 +1,24 @@
+# Sensitive local portable data (NEVER commit credentials, notes, or thumbnails)
+data/
+*.tmp
+
+# Build artifacts & compiled portable packages
+build/
+dist/
+Crashing-RDP-Portable/
+Productivo/
+*.zip
+Crashing-RDP.exe
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

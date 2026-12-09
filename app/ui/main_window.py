@@ -1,0 +1,836 @@
+"""Main frameless Antigravity-styled window with pinned Inicio tab + embedded RDP tabs."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import ctypes
+from pathlib import Path
+import sys
+import threading
+from typing import Optional
+import uuid
+
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+
+_IS_WINDOWS = sys.platform == "win32"
+if _IS_WINDOWS:
+    from ctypes import wintypes
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QInputDialog,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSizeGrip,
+    QStackedWidget,
+    QTabBar,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core.settings import AppSettings
+from app.core.storage import ConnectionStore
+from app.services.rdp_launcher import launch_native_rdp
+from app.ui.theme import Colors, apply_theme, build_app_icon, save_themed_ico, svg_icon
+from app.ui.views.dashboard_view import DashboardView
+from app.ui.views.file_search_view import FileSearchView
+from app.ui.views.monitor_view import MonitorView
+from app.ui.views.ping_view import PingView
+from app.ui.views.ports_view import PortsView
+from app.ui.views.status_board_view import StatusBoardView
+from app.ui.widgets.frost_snow_overlay import FrostSnowOverlay
+from app.ui.widgets.rdp_tab import EmbeddedRdpTab
+from app.ui.widgets.server_dialog import ServerDialog
+from app.ui.widgets.sidebar import CollapsibleSidebar
+from app.ui.widgets.titlebar import AntigravityTitleBar
+from app.ui.widgets.user_guide_dialog import UserGuideDialog
+
+
+_WM_NCHITTEST = 0x0084
+_HTLEFT = 10
+_HTRIGHT = 11
+_HTTOP = 12
+_HTTOPLEFT = 13
+_HTTOPRIGHT = 14
+_HTBOTTOM = 15
+_HTBOTTOMLEFT = 16
+_HTBOTTOMRIGHT = 17
+_RESIZE_MARGIN = 6
+
+
+class MainWindow(QMainWindow):
+    """Frameless Antigravity-inspired desktop window with Tab 0 (Inicio) + RDP tabs."""
+
+    def __init__(self, store: ConnectionStore, settings: Optional[AppSettings] = None) -> None:
+        super().__init__()
+        self.store = store
+        self.settings = settings or AppSettings()
+        self._selected_server_id: Optional[str] = None
+        self._rdp_tabs: dict[str, EmbeddedRdpTab] = {}
+        self._last_home_section = "dashboard"
+        self._dashboard_dirty = False
+
+        self.setWindowTitle("Crashing-RDP 2.5.7")
+        self.setWindowIcon(build_app_icon())
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+        if not _IS_WINDOWS:
+            self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.resize(1360, 860)
+        self.setMinimumSize(960, 640)
+
+        root_widget = QWidget()
+        root_widget.setObjectName("AppRoot")
+        self.setCentralWidget(root_widget)
+
+        outer = QVBoxLayout(root_widget)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Custom Antigravity titlebar
+        self.titlebar = AntigravityTitleBar(self)
+        self.titlebar.toggle_sidebar_clicked.connect(self._toggle_sidebar)
+        self.titlebar.search_changed.connect(self._on_search_changed)
+        self.titlebar.add_server_clicked.connect(self.open_add_server_dialog)
+        self.titlebar.guide_clicked.connect(self.open_user_guide)
+        self.titlebar.theme_changed.connect(self._on_theme_changed)
+        self.titlebar.accent_changed.connect(self._on_accent_changed)
+        self.titlebar.minimize_clicked.connect(self.showMinimized)
+        self.titlebar.maximize_clicked.connect(self._toggle_maximize)
+        self.titlebar.close_clicked.connect(self.close)
+        outer.addWidget(self.titlebar)
+
+        # Horizontal body: Collapsible Sidebar + Top-Level Tabbed Workspace
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+
+        self.sidebar = CollapsibleSidebar(self)
+        self.sidebar.navigate_requested.connect(self._navigate)
+        self.sidebar.server_selected.connect(self._on_server_selected)
+        self.sidebar.connect_server_requested.connect(self._connect_rdp)
+        self.sidebar.edit_server_requested.connect(self._edit_server)
+        self.sidebar.rename_server_requested.connect(self._rename_server)
+        body.addWidget(self.sidebar)
+
+        content_wrap = QWidget()
+        content_wrap.setObjectName("ContentArea")
+        cw_lay = QVBoxLayout(content_wrap)
+        cw_lay.setContentsMargins(0, 0, 0, 0)
+        cw_lay.setSpacing(0)
+
+        self._translucency_timer = QTimer(self)
+        self._translucency_timer.setSingleShot(True)
+        self._translucency_timer.setInterval(75)
+        self._translucency_timer.timeout.connect(self._sync_window_translucency)
+
+        # Top-level Tab Widget: Tab 0 = Inicio (pinned), Tab 1..N = Embedded RDP Sessions
+        self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setObjectName("WorkspaceTabs")
+        self.workspace_tabs.setDocumentMode(True)
+        self.workspace_tabs.setTabsClosable(True)
+        self.workspace_tabs.setMovable(False)
+        self.workspace_tabs.tabCloseRequested.connect(self._close_workspace_tab)
+        self.workspace_tabs.currentChanged.connect(self._on_workspace_tab_changed)
+
+        # Tab 0: Home stack (Conexiones, Favoritos, Panel de Estado, Ping, Puertos, Monitor)
+        self.home_stack = QStackedWidget()
+        self.dashboard_view = DashboardView(self.store, self)
+        self.status_board_view = StatusBoardView(
+            self.store,
+            initial_refresh_sec=self.settings.refresh_sec,
+            settings=self.settings,
+            parent=self,
+        )
+        self.ping_view = PingView(self)
+        self.ports_view = PortsView(self)
+        self.monitor_view = MonitorView(
+            initial_refresh_sec=self.settings.refresh_sec, parent=self
+        )
+        self.search_view = FileSearchView(self)
+
+        self.home_stack.addWidget(self.dashboard_view)     # 0
+        self.home_stack.addWidget(self.status_board_view)  # 1
+        self.home_stack.addWidget(self.ping_view)          # 2
+        self.home_stack.addWidget(self.ports_view)         # 3
+        self.home_stack.addWidget(self.monitor_view)       # 4
+        self.home_stack.addWidget(self.search_view)        # 5
+
+        # Frost Throne bottom snowfall overlay (HUD only, never drawn over RDP tabs)
+        self.frost_overlay = FrostSnowOverlay(self.home_stack)
+
+        self.workspace_tabs.addTab(
+            self.home_stack,
+            svg_icon("grid", Colors.ACCENT, 14),
+            " Inicio",
+        )
+        # Pin Tab 0 (Inicio) so it cannot be closed
+        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
+        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.LeftSide, None)
+
+        cw_lay.addWidget(self.workspace_tabs, 1)
+
+        # Subtle bottom-right corner grip
+        grip_row = QHBoxLayout()
+        grip_row.setContentsMargins(0, 0, 2, 2)
+        grip_row.addStretch(1)
+        grip = QSizeGrip(self)
+        grip.setFixedSize(12, 12)
+        grip_row.addWidget(grip)
+        cw_lay.addLayout(grip_row)
+
+        body.addWidget(content_wrap, 1)
+        outer.addLayout(body, 1)
+
+        self._wire_signals()
+
+        # Keyboard shortcuts
+        QShortcut(QKeySequence("Ctrl+B"), self, activated=self._toggle_sidebar)
+        QShortcut(QKeySequence("Ctrl+N"), self, activated=self.open_add_server_dialog)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._on_ctrl_f)
+        QShortcut(QKeySequence("F1"), self, activated=self.open_user_guide)
+
+        self._sync_all_views()
+        self._sync_window_translucency()
+        self._sync_frost_overlay()
+
+        QTimer.singleShot(450, self.dashboard_view.check_all_statuses)
+
+    def nativeEvent(self, eventType, message):
+        """Enables native Windows edge & corner resizing on the frameless window."""
+        if _IS_WINDOWS and eventType == b"windows_generic_MSG" and not self.isMaximized():
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message == _WM_NCHITTEST:
+                x = ctypes.c_short(msg.lParam & 0xFFFF).value
+                y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                dpr = self.devicePixelRatioF() or 1.0
+                geo = self.frameGeometry()
+                left = int(geo.left() * dpr)
+                top = int(geo.top() * dpr)
+                right = int((geo.left() + geo.width()) * dpr)
+                bottom = int((geo.top() + geo.height()) * dpr)
+                m = int(_RESIZE_MARGIN * dpr)
+
+                on_left = x < left + m
+                on_right = x >= right - m
+                on_top = y < top + m
+                on_bottom = y >= bottom - m
+
+                if on_top and on_left:
+                    return True, _HTTOPLEFT
+                if on_top and on_right:
+                    return True, _HTTOPRIGHT
+                if on_bottom and on_left:
+                    return True, _HTBOTTOMLEFT
+                if on_bottom and on_right:
+                    return True, _HTBOTTOMRIGHT
+                if on_left:
+                    return True, _HTLEFT
+                if on_right:
+                    return True, _HTRIGHT
+                if on_top:
+                    return True, _HTTOP
+                if on_bottom:
+                    return True, _HTBOTTOM
+        return super().nativeEvent(eventType, message)
+
+    def _edges_at(self, pos) -> Qt.Edge:
+        edges = Qt.Edge(0)
+        if pos.x() <= _RESIZE_MARGIN:
+            edges |= Qt.Edge.LeftEdge
+        elif pos.x() >= self.width() - _RESIZE_MARGIN:
+            edges |= Qt.Edge.RightEdge
+        if pos.y() <= _RESIZE_MARGIN:
+            edges |= Qt.Edge.TopEdge
+        elif pos.y() >= self.height() - _RESIZE_MARGIN:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def event(self, ev):
+        if not _IS_WINDOWS and not self.isMaximized():
+            et = ev.type()
+            if et == QEvent.Type.HoverMove:
+                edges = self._edges_at(ev.position().toPoint())
+                if edges in (Qt.Edge.LeftEdge | Qt.Edge.TopEdge, Qt.Edge.RightEdge | Qt.Edge.BottomEdge):
+                    self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+                elif edges in (Qt.Edge.RightEdge | Qt.Edge.TopEdge, Qt.Edge.LeftEdge | Qt.Edge.BottomEdge):
+                    self.setCursor(Qt.CursorShape.SizeBDiagCursor)
+                elif edges in (Qt.Edge.LeftEdge, Qt.Edge.RightEdge):
+                    self.setCursor(Qt.CursorShape.SizeHorCursor)
+                elif edges in (Qt.Edge.TopEdge, Qt.Edge.BottomEdge):
+                    self.setCursor(Qt.CursorShape.SizeVerCursor)
+                else:
+                    self.unsetCursor()
+            elif et == QEvent.Type.MouseButtonPress and ev.button() == Qt.MouseButton.LeftButton:
+                edges = self._edges_at(ev.position().toPoint())
+                if edges:
+                    wh = self.windowHandle()
+                    if wh is not None and wh.startSystemResize(edges):
+                        return True
+        return super().event(ev)
+
+    def _wire_signals(self) -> None:
+        self.dashboard_view.add_server_requested.connect(self.open_add_server_dialog)
+        self.dashboard_view.connect_requested.connect(self._connect_rdp)
+        self.dashboard_view.connect_external_requested.connect(self._connect_external)
+        self.dashboard_view.ping_requested.connect(self._open_ping_for)
+        self.dashboard_view.ports_requested.connect(self._open_ports_for)
+        self.dashboard_view.monitor_requested.connect(self._open_monitor_for)
+        self.dashboard_view.search_requested.connect(self._open_search_for)
+        self.dashboard_view.favorite_toggled.connect(self._toggle_favorite)
+        self.dashboard_view.pin_monitor_toggled.connect(self._toggle_pin_monitor)
+        self.dashboard_view.rename_requested.connect(self._rename_server)
+        self.dashboard_view.edit_requested.connect(self._edit_server)
+        self.dashboard_view.duplicate_requested.connect(self._duplicate_server)
+        self.dashboard_view.delete_requested.connect(self._delete_server)
+        self.dashboard_view.server_selected.connect(self._on_server_selected)
+
+        self.status_board_view.connect_requested.connect(self._connect_rdp)
+        self.status_board_view.ping_requested.connect(self._open_ping_for)
+        self.status_board_view.ports_requested.connect(self._open_ports_for)
+        self.status_board_view.pins_changed.connect(self.dashboard_view.refresh)
+        self.status_board_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
+        self.monitor_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
+
+    def _sync_all_views(self) -> None:
+        servers = self.store.all()
+        if not self._selected_server_id and servers:
+            self._selected_server_id = servers[0].id
+        self.sidebar.set_servers(servers, self._selected_server_id)
+        self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
+        self.dashboard_view.refresh()
+        self.status_board_view.refresh()
+        self.ping_view.set_servers(servers)
+        self.ports_view.set_servers(servers)
+        self.monitor_view.set_servers(servers)
+        self.search_view.set_servers(servers)
+
+    def _toggle_sidebar(self) -> None:
+        self.sidebar.toggle_expanded()
+        QTimer.singleShot(210, self._sync_active_rdp_size)
+
+    def _on_refresh_interval_changed(self, sec: int) -> None:
+        self.settings.refresh_sec = sec
+        self.settings.save()
+        self.status_board_view.set_refresh_seconds(sec)
+        self.monitor_view.set_refresh_seconds(sec)
+
+    def _on_theme_changed(self, theme_id: str) -> None:
+        self.settings.theme = theme_id
+        self.settings.save()
+        self._apply_live_appearance()
+
+    def _on_accent_changed(self, accent_id: str) -> None:
+        self.settings.accent = accent_id
+        # If user picks a focus color while in Matrix/Sci-Fi, keep it saved; apply immediately if in Dark/Light
+        self.settings.save()
+        self._apply_live_appearance()
+
+    def _apply_live_appearance(self) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            apply_theme(app, self.settings.theme, self.settings.accent)
+        self.workspace_tabs.setTabIcon(0, svg_icon("grid", Colors.ACCENT, 14))
+        self.titlebar.refresh_theme()
+        self.sidebar.refresh_theme()
+        self.dashboard_view.refresh_theme()
+        self.status_board_view.refresh_theme()
+        self.ping_view.refresh_theme()
+        self.ports_view.refresh_theme()
+        self.monitor_view.refresh_theme()
+        self.search_view.refresh_theme()
+        for tab in self._rdp_tabs.values():
+            tab.refresh_theme()
+        self._apply_themed_window_icon()
+        self._sync_window_translucency()
+        self._sync_frost_overlay()
+        self.update()
+
+    def _apply_themed_window_icon(self) -> None:
+        """Syncs window, taskbar (WM_SETICON + class icon), and pinned Taskbar/Desktop .lnk icons with active theme."""
+        themed_icon = build_app_icon()
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(themed_icon)
+        self.setWindowIcon(themed_icon)
+
+        if not _IS_WINDOWS:
+            return
+
+        # Unique filename per theme+accent invalidates Windows Explorer / Taskbar icon cache immediately
+        ico_name = f"theme_icon_{Colors.CURRENT_THEME}_{Colors.CURRENT_ACCENT}.ico"
+        ico_path = self.settings.base_dir / ico_name
+        if not save_themed_ico(ico_path):
+            return
+
+        for old_ico in self.settings.base_dir.glob("theme_icon*.ico"):
+            if old_ico != ico_path:
+                try:
+                    old_ico.unlink()
+                except OSError:
+                    pass
+
+        try:
+            hwnd = int(self.winId())
+            user32 = ctypes.windll.user32
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            GCLP_HICON = -14
+            GCLP_HICONSM = -34
+            hicon_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+            hicon_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+            if hicon_big:
+                user32.SendMessageW(hwnd, WM_SETICON, 1, hicon_big)
+                try:
+                    user32.SetClassLongPtrW(ctypes.c_void_p(hwnd), GCLP_HICON, ctypes.c_void_p(hicon_big))
+                except Exception:
+                    pass
+            if hicon_small:
+                user32.SendMessageW(hwnd, WM_SETICON, 0, hicon_small)
+                try:
+                    user32.SetClassLongPtrW(ctypes.c_void_p(hwnd), GCLP_HICONSM, ctypes.c_void_p(hicon_small))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        # Best-effort background refresh of pinned Taskbar shortcuts & Desktop Crashing-RDP.lnk
+        def _sync_shortcuts(target_ico: Path) -> None:
+            try:
+                import os
+                import pythoncom
+                import win32com.client
+
+                candidates: list[Path] = []
+                desk_lnk = Path.home() / "Desktop" / "Crashing-RDP.lnk"
+                if desk_lnk.exists():
+                    candidates.append(desk_lnk)
+
+                appdata = os.environ.get("APPDATA", "")
+                if appdata:
+                    tb_dir = (
+                        Path(appdata)
+                        / "Microsoft"
+                        / "Internet Explorer"
+                        / "Quick Launch"
+                        / "User Pinned"
+                        / "TaskBar"
+                    )
+                    if tb_dir.exists():
+                        for lnk in tb_dir.glob("*.lnk"):
+                            candidates.append(lnk)
+
+                if not candidates:
+                    return
+
+                pythoncom.CoInitialize()
+                changed = False
+                try:
+                    ws = win32com.client.Dispatch("WScript.Shell")
+                    desired = f"{target_ico},0"
+                    for lnk in candidates:
+                        try:
+                            sc = ws.CreateShortcut(str(lnk))
+                            tgt = (sc.TargetPath or "").lower()
+                            if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
+                                if sc.IconLocation != desired:
+                                    sc.IconLocation = desired
+                                    sc.Save()
+                                    changed = True
+                        except Exception:
+                            continue
+                finally:
+                    pythoncom.CoUninitialize()
+
+                if changed:
+                    try:
+                        # Notify Windows Shell / Taskbar to reload updated shortcut icons immediately
+                        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        threading.Thread(target=_sync_shortcuts, args=(ico_path,), daemon=True).start()
+
+    def open_user_guide(self) -> None:
+        dlg = UserGuideDialog(self)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _rename_server(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        new_alias, ok = QInputDialog.getText(
+            self,
+            "Renombrar alias de conexión",
+            f"Ingresá el nuevo alias para {conn.display_address}:\n"
+            "(Solo cambia el nombre visible; el host/IP real de conexión no se modifica)",
+            text=conn.name or conn.host,
+        )
+        if not ok:
+            return
+        cleaned = new_alias.strip() or conn.host
+        if cleaned == conn.name:
+            return
+        conn.name = cleaned
+        self.store.upsert(conn)
+        tab = self._rdp_tabs.get(conn.id)
+        if tab is not None:
+            tab.update_connection_alias(conn.name)
+            idx = self.workspace_tabs.indexOf(tab)
+            if idx > 0:
+                self.workspace_tabs.setTabText(idx, f" {conn.name or conn.host}")
+        self._sync_all_views()
+
+    def _toggle_maximize(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+        QTimer.singleShot(140, self._sync_active_rdp_size)
+
+    def _sync_active_rdp_size(self) -> None:
+        w = self.workspace_tabs.currentWidget()
+        if isinstance(w, EmbeddedRdpTab):
+            w._sync_size()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not self.isMinimized():
+            self._sync_active_rdp_size()
+            if hasattr(self, "frost_overlay"):
+                self.frost_overlay.sync_geometry()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        etype = event.type()
+        if etype == QEvent.Type.WindowStateChange:
+            if self.isMinimized():
+                if hasattr(self, "frost_overlay"):
+                    self.frost_overlay.set_active(False)
+                self.status_board_view.stop_polling()
+                self.monitor_view.stop_monitoring()
+                for tab in self._rdp_tabs.values():
+                    tab.suspend_for_background()
+            else:
+                # Restored from minimized: wake active view/tab cleanly
+                active_w = self.workspace_tabs.currentWidget()
+                for tab in self._rdp_tabs.values():
+                    tab.resume_from_background(tab is active_w)
+                self._sync_frost_overlay()
+                if self.workspace_tabs.currentIndex() == 0 and self.home_stack.currentWidget() is self.status_board_view:
+                    self.status_board_view.poll_now()
+                    self.status_board_view._sync_timer()
+                self._sync_window_translucency()
+
+    def _sync_frost_overlay(self) -> None:
+        if not hasattr(self, "frost_overlay"):
+            return
+        on_hud = self.workspace_tabs.currentIndex() == 0
+        self.frost_overlay.set_active(Colors.IS_FROST and on_hud)
+
+    def _on_ctrl_f(self) -> None:
+        w = self.workspace_tabs.currentWidget()
+        if isinstance(w, EmbeddedRdpTab):
+            w.focus_shared_notes_filter()
+        else:
+            self.titlebar.search_input.setFocus()
+            self.titlebar.search_input.selectAll()
+
+    def _on_search_changed(self, text: str) -> None:
+        self.dashboard_view.set_search_query(text)
+        if text.strip() and self.workspace_tabs.currentIndex() == 0:
+            self._navigate("dashboard")
+
+    def _on_server_selected(self, server_id: str) -> None:
+        self._selected_server_id = server_id
+        self.sidebar.select_server(server_id)
+
+    def _sync_window_translucency(self) -> None:
+        """Applies subtle glass translucency on Aero / Dark Aero HUD only (never toggles WS_EX_LAYERED while RDP is shown)."""
+        on_rdp_tab = self.workspace_tabs.currentIndex() > 0
+        if (Colors.IS_AERO or Colors.IS_DARK_AERO) and not on_rdp_tab:
+            target = 0.93 if Colors.IS_AERO else 0.89
+        else:
+            target = 1.0
+        if abs(self.windowOpacity() - target) > 0.005:
+            self.setWindowOpacity(target)
+
+    def _on_workspace_tab_changed(self, index: int) -> None:
+        active_widget = self.workspace_tabs.widget(index)
+        self._translucency_timer.stop()
+
+        if index == 0:
+            # 1. Hide all RDP cross-process WS_CHILD windows asynchronously FIRST
+            for tab in self._rdp_tabs.values():
+                tab.set_ax_visible(False)
+            # 2. Restore HUD translucency AFTER RDP children are hidden (prevents DWM WS_EX_LAYERED deadlock)
+            if Colors.IS_AERO or Colors.IS_DARK_AERO:
+                self._translucency_timer.start()
+            else:
+                self._sync_window_translucency()
+
+            self.sidebar.set_active(self._last_home_section)
+            if self._dashboard_dirty:
+                self._dashboard_dirty = False
+                self.dashboard_view.refresh()
+            self.home_stack.update()
+            self._sync_frost_overlay()
+        else:
+            self._sync_frost_overlay()
+            # 1. Hide inactive RDP tabs asynchronously
+            for tab in self._rdp_tabs.values():
+                if tab is not active_widget:
+                    tab.set_ax_visible(False)
+            # 2. Force 100% opaque BEFORE showing the active RDP WS_CHILD (never toggle WS_EX_LAYERED while visible)
+            if abs(self.windowOpacity() - 1.0) > 0.005:
+                self.setWindowOpacity(1.0)
+            # 3. Show the active RDP tab asynchronously
+            if isinstance(active_widget, EmbeddedRdpTab):
+                active_widget.set_ax_visible(True)
+                self._selected_server_id = active_widget.conn.id
+                self.sidebar.select_server(active_widget.conn.id)
+            self.sidebar.set_active("rdp")
+
+    def _navigate(self, key: str) -> None:
+        selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
+
+        if key == "rdp":
+            if self.workspace_tabs.count() > 1:
+                # Focus currently selected server's RDP tab if open, else the most recent RDP tab
+                if self._selected_server_id and self._selected_server_id in self._rdp_tabs:
+                    idx = self.workspace_tabs.indexOf(self._rdp_tabs[self._selected_server_id])
+                    if idx > 0:
+                        self.workspace_tabs.setCurrentIndex(idx)
+                        return
+                self.workspace_tabs.setCurrentIndex(self.workspace_tabs.count() - 1)
+            else:
+                self.sidebar.set_active("dashboard")
+                self.workspace_tabs.setCurrentIndex(0)
+            return
+
+        self._last_home_section = key
+        self.sidebar.set_active(key)
+        self.workspace_tabs.setCurrentIndex(0)
+
+        if key == "dashboard":
+            self.dashboard_view.set_favorites_only(False)
+            self.home_stack.setCurrentWidget(self.dashboard_view)
+        elif key == "favorites":
+            self.dashboard_view.set_favorites_only(True)
+            self.home_stack.setCurrentWidget(self.dashboard_view)
+        elif key == "status":
+            self.home_stack.setCurrentWidget(self.status_board_view)
+            self.status_board_view.ensure_synced()
+            self.status_board_view.poll_now()
+        elif key == "ping":
+            self.home_stack.setCurrentWidget(self.ping_view)
+            if selected and not self.ping_view.ed_host.text().strip():
+                self.ping_view.target_server(selected, auto_start=False)
+        elif key == "ports":
+            self.home_stack.setCurrentWidget(self.ports_view)
+            if selected and not self.ports_view.ed_host.text().strip():
+                self.ports_view.target_server(selected, auto_start=False)
+        elif key == "monitor":
+            self.home_stack.setCurrentWidget(self.monitor_view)
+            if selected:
+                self.monitor_view.target_server(selected, auto_start=False)
+        elif key == "search":
+            self.home_stack.setCurrentWidget(self.search_view)
+            if selected:
+                self.search_view.target_server(selected)
+
+    def open_add_server_dialog(self) -> None:
+        dlg = ServerDialog(existing=None, groups=self.store.groups(), parent=self)
+        if dlg.exec():
+            conn = dlg.build_connection()
+            self.store.upsert(conn)
+            self._selected_server_id = conn.id
+            self._sync_all_views()
+            self.dashboard_view.check_all_statuses()
+
+    def _edit_server(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        dlg = ServerDialog(existing=conn, groups=self.store.groups(), parent=self)
+        if dlg.exec():
+            updated = dlg.build_connection()
+            self.store.upsert(updated)
+            self._sync_all_views()
+
+    def _duplicate_server(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        clone = deepcopy(conn)
+        clone.id = uuid.uuid4().hex[:12]
+        clone.name = f"{conn.name} (Copia)"
+        clone.last_connected = ""
+        clone.thumbnail_file = ""
+        self.store.upsert(clone)
+        self._selected_server_id = clone.id
+        self._sync_all_views()
+
+    def _delete_server(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        ans = QMessageBox.question(
+            self,
+            "Eliminar conexión",
+            f"¿Querés eliminar el servidor '{conn.name}' ({conn.display_address}) y su miniatura guardada?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            if server_id in self._rdp_tabs:
+                idx = self.workspace_tabs.indexOf(self._rdp_tabs[server_id])
+                if idx > 0:
+                    self._close_workspace_tab(idx)
+            self.store.delete(server_id)
+            self.settings.remove_server(server_id)
+            if self._selected_server_id == server_id:
+                self._selected_server_id = None
+            self._sync_all_views()
+
+    def _toggle_favorite(self, server_id: str) -> None:
+        self.store.toggle_favorite(server_id)
+        self._sync_all_views()
+
+    def _toggle_pin_monitor(self, server_id: str) -> None:
+        self.store.toggle_pinned_monitor(server_id)
+        self._sync_all_views()
+
+    def _connect_rdp(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self._selected_server_id = conn.id
+        self.sidebar.select_server(conn.id)
+
+        # If tab already open for this server, focus it
+        existing = self._rdp_tabs.get(conn.id)
+        if existing is not None:
+            idx = self.workspace_tabs.indexOf(existing)
+            if idx > 0:
+                self.workspace_tabs.setCurrentIndex(idx)
+                return
+
+        tab = EmbeddedRdpTab(conn, self.store, self)
+        tab.thumbnail_captured.connect(self.dashboard_view.refresh_thumbnail)
+        tab.ping_requested.connect(self._open_ping_for)
+        tab.ports_requested.connect(self._open_ports_for)
+        tab.monitor_requested.connect(self._open_monitor_for)
+        tab.search_requested.connect(self._open_search_for)
+        tab.credentials_updated.connect(lambda _sid: self._sync_all_views())
+        tab.rename_requested.connect(self._rename_server)
+
+        idx = self.workspace_tabs.addTab(
+            tab,
+            svg_icon("monitor", Colors.CYAN, 14),
+            f" {conn.name or conn.host}",
+        )
+        # Replace default Fusion orange close square with a clean minimalist SVG close button
+        close_btn = QPushButton()
+        close_btn.setObjectName("IconBtn")
+        close_btn.setFixedSize(18, 18)
+        close_btn.setIcon(svg_icon("close", Colors.TEXT_MUTED, 11))
+        close_btn.setToolTip("Cerrar pestaña")
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.clicked.connect(lambda _=False, t=tab: self._close_workspace_tab(self.workspace_tabs.indexOf(t)))
+        self.workspace_tabs.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, close_btn)
+
+        self._rdp_tabs[conn.id] = tab
+        self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
+        self._dashboard_dirty = True
+        self.workspace_tabs.setCurrentIndex(idx)
+
+    def _connect_external(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self.store.mark_connected(conn.id)
+        launch_native_rdp(conn)
+        self.dashboard_view.refresh()
+
+    def _close_workspace_tab(self, index: int) -> None:
+        if index <= 0:
+            return  # Tab 0 (Inicio) is permanently pinned
+        widget = self.workspace_tabs.widget(index)
+        if isinstance(widget, EmbeddedRdpTab):
+            widget.shutdown()
+            self._rdp_tabs.pop(widget.conn.id, None)
+        self.workspace_tabs.removeTab(index)
+        if widget:
+            widget.deleteLater()
+        self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
+        self.dashboard_view.refresh()
+
+    def _open_ping_for(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self._selected_server_id = conn.id
+        self.sidebar.select_server(conn.id)
+        self._last_home_section = "ping"
+        self.sidebar.set_active("ping")
+        self.workspace_tabs.setCurrentIndex(0)
+        self.home_stack.setCurrentWidget(self.ping_view)
+        self.ping_view.target_server(conn, auto_start=True)
+
+    def _open_ports_for(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self._selected_server_id = conn.id
+        self.sidebar.select_server(conn.id)
+        self._last_home_section = "ports"
+        self.sidebar.set_active("ports")
+        self.workspace_tabs.setCurrentIndex(0)
+        self.home_stack.setCurrentWidget(self.ports_view)
+        self.ports_view.target_server(conn, auto_start=True)
+
+    def _open_monitor_for(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self._selected_server_id = conn.id
+        self.sidebar.select_server(conn.id)
+        self._last_home_section = "monitor"
+        self.sidebar.set_active("monitor")
+        self.workspace_tabs.setCurrentIndex(0)
+        self.home_stack.setCurrentWidget(self.monitor_view)
+        self.monitor_view.target_server(conn, auto_start=True)
+
+    def _open_search_for(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if not conn:
+            return
+        self._selected_server_id = conn.id
+        self.sidebar.select_server(conn.id)
+        self._last_home_section = "search"
+        self.sidebar.set_active("search")
+        self.workspace_tabs.setCurrentIndex(0)
+        self.home_stack.setCurrentWidget(self.search_view)
+        self.search_view.target_server(conn)
+
+    def closeEvent(self, event) -> None:
+        if hasattr(self, "frost_overlay"):
+            self.frost_overlay.set_active(False)
+        self.dashboard_view.stop_status_checks()
+        self.status_board_view.stop_polling()
+        self.ping_view.stop_ping()
+        self.ports_view.stop_scan()
+        self.monitor_view.stop_monitoring()
+        self.search_view.stop_search()
+        while self.workspace_tabs.count() > 1:
+            self._close_workspace_tab(self.workspace_tabs.count() - 1)
+        super().closeEvent(event)
