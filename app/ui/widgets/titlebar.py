@@ -66,11 +66,12 @@ class AntigravityTitleBar(QWidget):
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Buscar...")
-        self.search_input.setFixedWidth(250)
+        self.search_input.setMinimumWidth(110)
+        self.search_input.setMaximumWidth(250)
         self.search_input.setFixedHeight(27)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self.search_changed.emit)
-        layout.addWidget(self.search_input)
+        layout.addWidget(self.search_input, 1)
 
         layout.addStretch(1)
 

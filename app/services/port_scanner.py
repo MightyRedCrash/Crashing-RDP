@@ -10,6 +10,12 @@ from PySide6.QtCore import QThread, Signal
 
 from app.core.models import PortScanItem
 
+CRASHING_MONITOR_PORTS: dict[int, str] = {
+    135: "Monitor Crashing-RDP (WMI/RPC)",
+    5985: "Monitor Crashing-RDP (WinRM HTTP)",
+    5986: "Monitor Crashing-RDP (WinRM HTTPS)",
+}
+
 
 COMMON_SERVICES: dict[int, str] = {
     20: "FTP-Data",
@@ -224,3 +230,78 @@ class PortScanWorker(QThread):
         if not self._stop_flag:
             results.sort(key=lambda r: r.port)
             self.scan_finished.emit(ip, results)
+
+
+class MultiPortCompareWorker(QThread):
+    """Concurrent multi-server port scanner (2-3 servers) for side-by-side comparison."""
+
+    port_result = Signal(int, object)    # server_idx, PortScanItem
+    progress_changed = Signal(int, int)  # done, total
+    host_error = Signal(int, str)        # server_idx, message
+    compare_finished = Signal()
+
+    def __init__(
+        self,
+        targets: list[tuple[str, str]],
+        ports: list[int],
+        timeout_sec: float = 0.6,
+        max_workers: int = 48,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.targets = [(lbl, h.strip()) for lbl, h in targets if h.strip()]
+        self.ports = list(ports)
+        self.timeout_sec = timeout_sec
+        self.max_workers = max_workers
+        self._stop_flag = False
+
+    def stop(self) -> None:
+        self._stop_flag = True
+
+    def run(self) -> None:
+        if len(self.targets) < 2 or not self.ports:
+            self.compare_finished.emit()
+            return
+
+        resolved: list[tuple[int, str]] = []
+        for idx, (_lbl, host) in enumerate(self.targets):
+            if self._stop_flag:
+                break
+            try:
+                ip = socket.gethostbyname(host)
+                resolved.append((idx, ip))
+            except socket.gaierror as exc:
+                self.host_error.emit(idx, f"No se pudo resolver '{host}': {exc}")
+
+        if not resolved or self._stop_flag:
+            if not self._stop_flag:
+                self.compare_finished.emit()
+            return
+
+        tasks = [(idx, ip, p) for idx, ip in resolved for p in self.ports]
+        total = len(tasks)
+        done = 0
+        pool = ThreadPoolExecutor(max_workers=min(self.max_workers, max(1, total)))
+        try:
+            futures = {
+                pool.submit(scan_single_port, ip, port, self.timeout_sec): (idx, port)
+                for idx, ip, port in tasks
+            }
+            for fut in as_completed(futures):
+                if self._stop_flag:
+                    break
+                srv_idx, port = futures[fut]
+                try:
+                    item = fut.result()
+                except Exception:
+                    item = PortScanItem(port=port, service=service_name_for_port(port), is_open=False)
+                if self._stop_flag:
+                    break
+                self.port_result.emit(srv_idx, item)
+                done += 1
+                self.progress_changed.emit(done, total)
+        finally:
+            pool.shutdown(wait=not self._stop_flag, cancel_futures=True)
+
+        if not self._stop_flag:
+            self.compare_finished.emit()

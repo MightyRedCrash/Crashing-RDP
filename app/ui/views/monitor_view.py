@@ -22,6 +22,7 @@ from app.core.thread_utils import retire_worker
 from app.services.monitor_service import MonitorWorker
 from app.ui.theme import Colors, svg_icon
 from app.ui.widgets.charts import DonutGaugeWidget, SparklineWidget
+from app.ui.widgets.flow_layout import WrapFlowLayout
 from app.ui.widgets.timer_control import RefreshTimerControl
 
 
@@ -47,14 +48,12 @@ class MonitorView(QWidget):
         # Control strip
         strip = QFrame()
         strip.setObjectName("ToolbarStrip")
-        sl = QHBoxLayout(strip)
-        sl.setContentsMargins(14, 10, 14, 10)
-        sl.setSpacing(10)
+        sl = WrapFlowLayout(strip, margin=12, h_spacing=10, v_spacing=8)
 
         self.cb_server = QComboBox()
-        self.cb_server.setMinimumWidth(240)
+        self.cb_server.setMinimumWidth(160)
         self.cb_server.currentIndexChanged.connect(self._on_server_pick)
-        sl.addWidget(self.cb_server, 1)
+        sl.addWidget(self.cb_server)
 
         self.timer_ctrl = RefreshTimerControl(initial_sec=initial_refresh_sec, checked=True)
         self.timer_ctrl.interval_changed.connect(self._on_interval_changed)

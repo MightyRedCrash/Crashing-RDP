@@ -321,7 +321,7 @@ class _CompactStatusTile(QFrame):
     DEFAULT_H = 254
     MIN_W = 260
     MIN_H = 236
-    MAX_H = 740
+    MAX_H = 1200
 
     expand_requested = Signal(str)
     unpin_requested = Signal(str)
@@ -1278,12 +1278,36 @@ class StatusBoardView(QWidget):
     def _on_tile_size_committed(self, server_id: str, w: int, h: int) -> None:
         if self.settings:
             self.settings.set_tile_size(server_id, w, h)
+            self.save_current_layout()
+        self._rendered_signature = self._current_signature(self._pinned_servers())
         self._reflow_tiles()
 
     def _on_tile_size_reset(self, server_id: str) -> None:
         if self.settings:
             self.settings.clear_tile_size(server_id)
+        self._rendered_signature = self._current_signature(self._pinned_servers())
         self._reflow_tiles()
+
+    def save_current_layout(self, include_order: Optional[bool] = None) -> None:
+        """Persists custom tile sizes (and custom drag order when active) atomically."""
+        if not self.settings or not self._tiles:
+            return
+        should_save_order = bool(self.settings.tile_order) if include_order is None else bool(include_order)
+        ordered_ids = (
+            [
+                w.conn.id
+                for w in self.grid_layout.widget_order()
+                if isinstance(w, _CompactStatusTile)
+            ]
+            if should_save_order
+            else []
+        )
+        sizes = {
+            w.conn.id: (w.custom_width, w.custom_height)
+            for w in self._tiles.values()
+            if w.has_custom_size
+        }
+        self.settings.set_tile_layout(ordered_ids, sizes)
 
     def rearrange_responsive(self) -> None:
         """Resets all custom tile dimensions and custom drag order, snapping tiles responsively."""
@@ -1365,15 +1389,8 @@ class StatusBoardView(QWidget):
                 dragged.raise_()
 
     def _on_tile_move_finished(self, _server_id: str) -> None:
-        if not self.settings:
-            return
-        ordered_ids = [
-            w.conn.id
-            for w in self.grid_layout.widget_order()
-            if isinstance(w, _CompactStatusTile)
-        ]
-        if ordered_ids:
-            self.settings.set_tile_order(ordered_ids)
+        self.save_current_layout(include_order=True)
+        self._rendered_signature = self._current_signature(self._pinned_servers())
 
     def _render_empty_state(self) -> None:
         box = QFrame()
@@ -1427,6 +1444,7 @@ class StatusBoardView(QWidget):
         self.poll_now()
 
     def open_pin_picker(self) -> None:
+        self.save_current_layout()
         dlg = _PinServersDialog(self.store.all(), self._local_pinned, parent=self)
         if dlg.exec():
             ids, local_on = dlg.selected_ids()
@@ -1439,6 +1457,7 @@ class StatusBoardView(QWidget):
             self.poll_now()
 
     def _unpin_server(self, server_id: str) -> None:
+        self.save_current_layout()
         if server_id == _LOCAL_PIN_ID:
             self._local_pinned = False
             if self.settings:
@@ -1508,6 +1527,7 @@ class StatusBoardView(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.ensure_synced()
+        QTimer.singleShot(0, self._reflow_tiles)
         self.poll_now()
         self._sync_timer()
 

@@ -92,9 +92,6 @@ class RefreshTimerControl(QWidget):
     def is_auto_enabled(self) -> bool:
         return self.chk_auto.isChecked()
 
-    def set_auto_enabled(self, enabled: bool) -> None:
-        self.chk_auto.setChecked(enabled)
-
     def set_seconds(self, sec: int, emit: bool = False) -> None:
         if sec not in self.OPTIONS:
             return

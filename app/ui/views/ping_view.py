@@ -23,6 +23,7 @@ from app.core.thread_utils import retire_worker
 from app.services.ping_service import ContinuousPingWorker
 from app.ui.theme import Colors, svg_icon
 from app.ui.widgets.charts import SparklineWidget
+from app.ui.widgets.flow_layout import WrapFlowLayout
 
 
 class _StatBox(QFrame):
@@ -90,33 +91,33 @@ class PingView(QWidget):
         # Control strip
         strip = QFrame()
         strip.setObjectName("ToolbarStrip")
-        sl = QHBoxLayout(strip)
-        sl.setContentsMargins(14, 10, 14, 10)
-        sl.setSpacing(10)
+        sl = WrapFlowLayout(strip, margin=12, h_spacing=8, v_spacing=8)
 
         self.cb_server = QComboBox()
-        self.cb_server.setMinimumWidth(190)
+        self.cb_server.setMinimumWidth(150)
+        self.cb_server.setMaximumWidth(230)
         self.cb_server.currentIndexChanged.connect(self._on_server_pick)
         sl.addWidget(self.cb_server)
 
         self.ed_host = QLineEdit()
+        self.ed_host.setMinimumWidth(150)
         self.ed_host.setPlaceholderText("IP o hostname (ej: 8.8.8.8 o 192.168.1.1)")
         self.ed_host.returnPressed.connect(self.toggle_ping)
-        sl.addWidget(self.ed_host, 1)
+        sl.addWidget(self.ed_host)
 
         self.cb_count = QComboBox()
         self.cb_count.addItem("Continuo", None)
         self.cb_count.addItem("4 pings", 4)
         self.cb_count.addItem("10 pings", 10)
         self.cb_count.addItem("25 pings", 25)
-        self.cb_count.setFixedWidth(112)
+        self.cb_count.setMinimumWidth(96)
         sl.addWidget(self.cb_count)
 
         self.cb_interval = QComboBox()
         self.cb_interval.addItem("Cada 1s", 1000)
         self.cb_interval.addItem("Cada 0.5s", 500)
         self.cb_interval.addItem("Cada 2s", 2000)
-        self.cb_interval.setFixedWidth(104)
+        self.cb_interval.setMinimumWidth(92)
         sl.addWidget(self.cb_interval)
 
         self.btn_toggle = QPushButton("  Iniciar Ping")

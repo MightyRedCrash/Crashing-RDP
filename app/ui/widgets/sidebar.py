@@ -6,7 +6,6 @@ from typing import Optional
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QFrame,
     QLabel,
     QMenu,
@@ -49,28 +48,22 @@ class CollapsibleSidebar(QWidget):
         root.setSpacing(3)
 
         self._nav_buttons: dict[str, tuple[QPushButton, str, str]] = {}
-        self._add_nav_button(root, "dashboard", "Conexiones", "grid")
+        self._add_nav_button(root, "dashboard", "Conexiones", "monitor")
         self._add_nav_button(root, "favorites", "Favoritos", "star")
         self._add_nav_button(root, "status", "Panel de Estado", "layout")
-        self._add_nav_button(root, "rdp", "Sesiones", "monitor")
 
         root.addWidget(self._make_divider())
 
-        self.lbl_srv_section = QLabel("SERVIDOR")
+        self.lbl_srv_section = QLabel("HERRAMIENTAS")
         self.lbl_srv_section.setObjectName("SectionLabel")
         self.lbl_srv_section.setContentsMargins(6, 2, 0, 2)
         root.addWidget(self.lbl_srv_section)
-
-        self.server_combo = QComboBox()
-        self.server_combo.setPlaceholderText("Servidor...")
-        self.server_combo.setFixedHeight(30)
-        self.server_combo.currentIndexChanged.connect(self._on_combo_changed)
-        root.addWidget(self.server_combo)
 
         self._add_nav_button(root, "ping", "Ping", "activity")
         self._add_nav_button(root, "ports", "Puertos", "shield")
         self._add_nav_button(root, "monitor", "Monitor", "cpu")
         self._add_nav_button(root, "search", "Búsqueda", "search")
+        self._add_nav_button(root, "alerts", "Crashing-Alerts!", "alert_excl")
 
         root.addWidget(self._make_divider())
 
@@ -108,7 +101,8 @@ class CollapsibleSidebar(QWidget):
     def _add_nav_button(self, layout: QVBoxLayout, key: str, label: str, icon_name: str) -> None:
         btn = QPushButton(f"  {label}")
         btn.setObjectName("NavBtn")
-        btn.setIcon(svg_icon(icon_name, Colors.TEXT_SECONDARY, 16))
+        icon_col = "#FF1E2D" if icon_name == "alert_excl" else Colors.TEXT_SECONDARY
+        btn.setIcon(svg_icon(icon_name, icon_col, 16))
         btn.setIconSize(QSize(16, 16))
         btn.setToolTip(label)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -122,7 +116,8 @@ class CollapsibleSidebar(QWidget):
         for k, (btn, _label, icon_name) in self._nav_buttons.items():
             is_act = k == key
             btn.setProperty("active", "true" if is_act else "false")
-            btn.setIcon(svg_icon(icon_name, Colors.ACCENT if is_act else Colors.TEXT_SECONDARY, 16))
+            icon_col = "#FF1E2D" if icon_name == "alert_excl" else (Colors.ACCENT if is_act else Colors.TEXT_SECONDARY)
+            btn.setIcon(svg_icon(icon_name, icon_col, 16))
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
@@ -132,52 +127,29 @@ class CollapsibleSidebar(QWidget):
 
     def set_rdp_session_count(self, count: int) -> None:
         self._rdp_count = count
-        btn, base_label, _icon = self._nav_buttons["rdp"]
+        btn, base_label, _icon = self._nav_buttons["dashboard"]
         if self._expanded:
             suffix = f" ({count})" if count > 0 else ""
             btn.setText(f"  {base_label}{suffix}")
         else:
             btn.setText("")
+        btn.setToolTip(f"{base_label} ({count} activa(s))" if count > 0 else base_label)
 
     def set_servers(self, servers: list[ServerConnection], selected_id: Optional[str] = None) -> None:
         self._servers = list(servers)
-        self.server_combo.blockSignals(True)
-        self.server_combo.clear()
-        for srv in self._servers:
-            self.server_combo.addItem(srv.name or srv.host, srv.id)
-
         target_id = selected_id or self._selected_server_id
-        idx_to_select = -1
-        if target_id:
-            for i in range(self.server_combo.count()):
-                if self.server_combo.itemData(i) == target_id:
-                    idx_to_select = i
-                    break
-        if idx_to_select == -1 and self.server_combo.count() > 0:
-            idx_to_select = 0
-        if idx_to_select >= 0:
-            self.server_combo.setCurrentIndex(idx_to_select)
-            self._selected_server_id = self.server_combo.itemData(idx_to_select)
+        ids = {s.id for s in self._servers}
+        if target_id and target_id in ids:
+            self._selected_server_id = target_id
+        elif self._servers:
+            self._selected_server_id = self._servers[0].id
         else:
             self._selected_server_id = None
-        self.server_combo.blockSignals(False)
-
         self._rebuild_favorites_list()
 
     def select_server(self, server_id: str) -> None:
-        for i in range(self.server_combo.count()):
-            if self.server_combo.itemData(i) == server_id:
-                self.server_combo.blockSignals(True)
-                self.server_combo.setCurrentIndex(i)
-                self.server_combo.blockSignals(False)
-                self._selected_server_id = server_id
-                return
-
-    def _on_combo_changed(self, index: int) -> None:
-        sid = self.server_combo.itemData(index) if index >= 0 else None
-        self._selected_server_id = sid
-        if sid:
-            self.server_selected.emit(sid)
+        if any(s.id == server_id for s in self._servers):
+            self._selected_server_id = server_id
 
     def _rebuild_favorites_list(self) -> None:
         while self.fav_layout.count() > 0:
@@ -221,6 +193,33 @@ class CollapsibleSidebar(QWidget):
         self.server_selected.emit(server_id)
         self.connect_server_requested.emit(server_id)
 
+    @property
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def _apply_expanded_content(self) -> None:
+        self.lbl_srv_section.setVisible(self._expanded)
+        self.lbl_fav_section.setVisible(self._expanded)
+        self.fav_scroll.setVisible(self._expanded)
+
+        for key, (btn, label, _icon_name) in self._nav_buttons.items():
+            if self._expanded:
+                suffix = f" ({self._rdp_count})" if key == "dashboard" and self._rdp_count > 0 else ""
+                btn.setText(f"  {label}{suffix}")
+                btn.setStyleSheet("")
+            else:
+                btn.setText("")
+                btn.setStyleSheet("text-align: center; padding: 6px 0px;")
+
+    def set_expanded_immediate(self, expanded: bool) -> None:
+        self._expanded = bool(expanded)
+        target_w = self.EXPANDED_WIDTH if self._expanded else self.COLLAPSED_WIDTH
+        self._anim_min.stop()
+        self._anim_max.stop()
+        self.setMinimumWidth(target_w)
+        self.setMaximumWidth(target_w)
+        self._apply_expanded_content()
+
     def toggle_expanded(self) -> None:
         self._expanded = not self._expanded
         target_w = self.EXPANDED_WIDTH if self._expanded else self.COLLAPSED_WIDTH
@@ -234,16 +233,4 @@ class CollapsibleSidebar(QWidget):
         self._anim_min.start()
         self._anim_max.start()
 
-        self.lbl_srv_section.setVisible(self._expanded)
-        self.server_combo.setVisible(self._expanded)
-        self.lbl_fav_section.setVisible(self._expanded)
-        self.fav_scroll.setVisible(self._expanded)
-
-        for key, (btn, label, _icon_name) in self._nav_buttons.items():
-            if self._expanded:
-                suffix = f" ({self._rdp_count})" if key == "rdp" and self._rdp_count > 0 else ""
-                btn.setText(f"  {label}{suffix}")
-                btn.setStyleSheet("")
-            else:
-                btn.setText("")
-                btn.setStyleSheet("text-align: center; padding: 6px 0px;")
+        self._apply_expanded_content()

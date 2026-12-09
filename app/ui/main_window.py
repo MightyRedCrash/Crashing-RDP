@@ -7,10 +7,11 @@ import ctypes
 from pathlib import Path
 import sys
 import threading
+import time
 from typing import Optional
 import uuid
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 
 _IS_WINDOWS = sys.platform == "win32"
@@ -35,6 +36,7 @@ from app.core.settings import AppSettings
 from app.core.storage import ConnectionStore
 from app.services.rdp_launcher import launch_native_rdp
 from app.ui.theme import Colors, apply_theme, build_app_icon, save_themed_ico, svg_icon
+from app.ui.views.alerts_view import AlertsView
 from app.ui.views.dashboard_view import DashboardView
 from app.ui.views.file_search_view import FileSearchView
 from app.ui.views.monitor_view import MonitorView
@@ -72,6 +74,11 @@ class MainWindow(QMainWindow):
         self._rdp_tabs: dict[str, EmbeddedRdpTab] = {}
         self._last_home_section = "dashboard"
         self._dashboard_dirty = False
+        self._normal_geometry: Optional[list[int]] = None
+        self._restore_maximized: bool = bool(self.settings.window_maximized)
+        self._hicon_big: int = 0
+        self._hicon_small: int = 0
+        self._active_ico_path: Optional[Path] = None
 
         self.setWindowTitle("Crashing-RDP 2.5.7")
         self.setWindowIcon(build_app_icon())
@@ -79,8 +86,8 @@ class MainWindow(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
         if not _IS_WINDOWS:
             self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.resize(1360, 860)
-        self.setMinimumSize(960, 640)
+        self.setMinimumSize(780, 560)
+        self._restore_window_geometry()
 
         root_widget = QWidget()
         root_widget.setObjectName("AppRoot")
@@ -109,6 +116,7 @@ class MainWindow(QMainWindow):
         body.setSpacing(0)
 
         self.sidebar = CollapsibleSidebar(self)
+        self.sidebar.set_expanded_immediate(self.settings.sidebar_expanded)
         self.sidebar.navigate_requested.connect(self._navigate)
         self.sidebar.server_selected.connect(self._on_server_selected)
         self.sidebar.connect_server_requested.connect(self._connect_rdp)
@@ -151,6 +159,7 @@ class MainWindow(QMainWindow):
             initial_refresh_sec=self.settings.refresh_sec, parent=self
         )
         self.search_view = FileSearchView(self)
+        self.alerts_view = AlertsView(self.store, data_dir=self.settings.base_dir, parent=self)
 
         self.home_stack.addWidget(self.dashboard_view)     # 0
         self.home_stack.addWidget(self.status_board_view)  # 1
@@ -158,9 +167,7 @@ class MainWindow(QMainWindow):
         self.home_stack.addWidget(self.ports_view)         # 3
         self.home_stack.addWidget(self.monitor_view)       # 4
         self.home_stack.addWidget(self.search_view)        # 5
-
-        # Frost Throne bottom snowfall overlay (HUD only, never drawn over RDP tabs)
-        self.frost_overlay = FrostSnowOverlay(self.home_stack)
+        self.home_stack.addWidget(self.alerts_view)        # 6
 
         self.workspace_tabs.addTab(
             self.home_stack,
@@ -170,6 +177,7 @@ class MainWindow(QMainWindow):
         # Pin Tab 0 (Inicio) so it cannot be closed
         self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
         self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.LeftSide, None)
+        self.workspace_tabs.tabBar().installEventFilter(self)
 
         cw_lay.addWidget(self.workspace_tabs, 1)
 
@@ -184,6 +192,9 @@ class MainWindow(QMainWindow):
 
         body.addWidget(content_wrap, 1)
         outer.addLayout(body, 1)
+
+        # Frost Throne full-width bottom snowfall + snowbank overlay (HUD only, never over RDP tabs)
+        self.frost_overlay = FrostSnowOverlay(root_widget)
 
         self._wire_signals()
 
@@ -307,10 +318,18 @@ class MainWindow(QMainWindow):
         self.ports_view.set_servers(servers)
         self.monitor_view.set_servers(servers)
         self.search_view.set_servers(servers)
+        self.alerts_view.set_servers(servers)
 
     def _toggle_sidebar(self) -> None:
         self.sidebar.toggle_expanded()
-        QTimer.singleShot(210, self._sync_active_rdp_size)
+        self.settings.sidebar_expanded = self.sidebar.is_expanded
+        self.settings.save()
+        QTimer.singleShot(210, self._after_sidebar_toggled)
+
+    def _after_sidebar_toggled(self) -> None:
+        self._sync_active_rdp_size()
+        if self.status_board_view.isVisible():
+            self.status_board_view._reflow_tiles()
 
     def _on_refresh_interval_changed(self, sec: int) -> None:
         self.settings.refresh_sec = sec
@@ -342,120 +361,201 @@ class MainWindow(QMainWindow):
         self.ports_view.refresh_theme()
         self.monitor_view.refresh_theme()
         self.search_view.refresh_theme()
+        self.alerts_view.refresh_theme()
         for tab in self._rdp_tabs.values():
             tab.refresh_theme()
-        self._apply_themed_window_icon()
         self._sync_window_translucency()
         self._sync_frost_overlay()
+        self._apply_themed_window_icon()
         self.update()
 
-    def _apply_themed_window_icon(self) -> None:
-        """Syncs window, taskbar (WM_SETICON + class icon), and pinned Taskbar/Desktop .lnk icons with active theme."""
-        themed_icon = build_app_icon()
-        app = QApplication.instance()
-        if app is not None:
-            app.setWindowIcon(themed_icon)
-        self.setWindowIcon(themed_icon)
+    def _reapply_win32_icon_only(self) -> None:
+        if _IS_WINDOWS and self._active_ico_path is not None and self._active_ico_path.exists():
+            self._set_win32_window_icon_and_props(self._active_ico_path)
 
+    def _set_win32_window_icon_and_props(self, ico_path: Path) -> None:
         if not _IS_WINDOWS:
             return
-
-        # Unique filename per theme+accent invalidates Windows Explorer / Taskbar icon cache immediately
-        ico_name = f"theme_icon_{Colors.CURRENT_THEME}_{Colors.CURRENT_ACCENT}.ico"
-        ico_path = self.settings.base_dir / ico_name
-        if not save_themed_ico(ico_path):
-            return
-
-        for old_ico in self.settings.base_dir.glob("theme_icon*.ico"):
-            if old_ico != ico_path:
-                try:
-                    old_ico.unlink()
-                except OSError:
-                    pass
-
         try:
             hwnd = int(self.winId())
-            user32 = ctypes.windll.user32
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.LoadImageW.argtypes = [
+                wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT
+            ]
+            user32.LoadImageW.restype = wintypes.HANDLE
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+            user32.SetClassLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+            user32.SetClassLongPtrW.restype = ctypes.c_ssize_t
+            user32.DestroyIcon.argtypes = [wintypes.HANDLE]
+            user32.DestroyIcon.restype = wintypes.BOOL
+            user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+            user32.GetSystemMetrics.restype = ctypes.c_int
+
             IMAGE_ICON = 1
             LR_LOADFROMFILE = 0x0010
             WM_SETICON = 0x0080
             GCLP_HICON = -14
             GCLP_HICONSM = -34
-            hicon_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
-            hicon_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+
+            big_sz = max(32, int(user32.GetSystemMetrics(11)))    # SM_CXICON
+            small_sz = max(16, int(user32.GetSystemMetrics(49))) # SM_CXSMICON
+
+            hicon_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, big_sz, big_sz, LR_LOADFROMFILE)
+            hicon_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, small_sz, small_sz, LR_LOADFROMFILE)
+
             if hicon_big:
-                user32.SendMessageW(hwnd, WM_SETICON, 1, hicon_big)
+                hb_val = int(hicon_big)
+                user32.SendMessageW(hwnd, WM_SETICON, 1, hb_val)
                 try:
-                    user32.SetClassLongPtrW(ctypes.c_void_p(hwnd), GCLP_HICON, ctypes.c_void_p(hicon_big))
+                    user32.SetClassLongPtrW(hwnd, GCLP_HICON, hb_val)
                 except Exception:
                     pass
+                old_big = self._hicon_big
+                self._hicon_big = hb_val
+                if old_big and old_big != hb_val:
+                    try:
+                        user32.DestroyIcon(old_big)
+                    except Exception:
+                        pass
+
             if hicon_small:
-                user32.SendMessageW(hwnd, WM_SETICON, 0, hicon_small)
+                hs_val = int(hicon_small)
+                user32.SendMessageW(hwnd, WM_SETICON, 0, hs_val)
                 try:
-                    user32.SetClassLongPtrW(ctypes.c_void_p(hwnd), GCLP_HICONSM, ctypes.c_void_p(hicon_small))
+                    user32.SetClassLongPtrW(hwnd, GCLP_HICONSM, hs_val)
                 except Exception:
                     pass
+                old_small = self._hicon_small
+                self._hicon_small = hs_val
+                if old_small and old_small != hs_val:
+                    try:
+                        user32.DestroyIcon(old_small)
+                    except Exception:
+                        pass
+
+            # Update Windows 11 Taskbar IPropertyStore relaunch icon + AUMID so taskbar reflects live & pinned icon
+            try:
+                from win32com.propsys import propsys, pscon
+
+                ps = propsys.SHGetPropertyStoreForWindow(hwnd)
+                ps.SetValue(pscon.PKEY_AppUserModel_ID, propsys.PROPVARIANTType("CrashingRDP.Desktop.App.2"))
+                if getattr(sys, "frozen", False):
+                    relaunch_cmd = f'"{sys.executable}"'
+                else:
+                    relaunch_cmd = f'"{sys.executable}" "{Path(sys.argv[0]).resolve()}"'
+                ps.SetValue(pscon.PKEY_AppUserModel_RelaunchCommand, propsys.PROPVARIANTType(relaunch_cmd))
+                ps.SetValue(pscon.PKEY_AppUserModel_RelaunchDisplayNameResource, propsys.PROPVARIANTType("Crashing-RDP"))
+                ps.SetValue(pscon.PKEY_AppUserModel_RelaunchIconResource, propsys.PROPVARIANTType(f"{ico_path},0"))
+                ps.Commit()
+            except Exception:
+                pass
         except Exception:
             pass
 
-        # Best-effort background refresh of pinned Taskbar shortcuts & Desktop Crashing-RDP.lnk
-        def _sync_shortcuts(target_ico: Path) -> None:
+    def _apply_themed_window_icon(self) -> None:
+        """Syncs window, taskbar (WM_SETICON + class icon + IPropertyStore), and pinned/Desktop .lnk icons with active theme."""
+        themed_icon = build_app_icon()
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(themed_icon)
+        self.setWindowIcon(themed_icon)
+        if self.windowHandle() is not None:
+            self.windowHandle().setIcon(themed_icon)
+
+        if not _IS_WINDOWS:
+            return
+
+        # Cache-busting unique filename per apply forces Windows Shell / Taskbar to reload the icon immediately
+        stamp = int(time.time() * 1000) % 1_000_000
+        ico_name = f"theme_icon_{Colors.CURRENT_THEME}_{Colors.CURRENT_ACCENT}_{stamp}.ico"
+        ico_path = self.settings.base_dir / ico_name
+        if not save_themed_ico(ico_path):
+            return
+        self._active_ico_path = ico_path
+
+        self._set_win32_window_icon_and_props(ico_path)
+        QTimer.singleShot(0, self._reapply_win32_icon_only)
+        QTimer.singleShot(250, self._reapply_win32_icon_only)
+
+        # Best-effort background refresh of pinned Taskbar / ImplicitAppShortcuts / Desktop .lnk icons
+        base_dir = self.settings.base_dir
+
+        def _sync_shortcuts(target_ico: Path, ico_dir: Path) -> None:
             try:
                 import os
                 import pythoncom
                 import win32com.client
 
                 candidates: list[Path] = []
-                desk_lnk = Path.home() / "Desktop" / "Crashing-RDP.lnk"
-                if desk_lnk.exists():
-                    candidates.append(desk_lnk)
+                desk_dir = Path.home() / "Desktop"
+                if desk_dir.exists():
+                    for lnk in desk_dir.glob("*.lnk"):
+                        candidates.append(lnk)
 
                 appdata = os.environ.get("APPDATA", "")
                 if appdata:
-                    tb_dir = (
+                    up_dir = (
                         Path(appdata)
                         / "Microsoft"
                         / "Internet Explorer"
                         / "Quick Launch"
                         / "User Pinned"
-                        / "TaskBar"
                     )
+                    tb_dir = up_dir / "TaskBar"
                     if tb_dir.exists():
                         for lnk in tb_dir.glob("*.lnk"):
                             candidates.append(lnk)
+                    imp_dir = up_dir / "ImplicitAppShortcuts"
+                    if imp_dir.exists():
+                        for lnk in imp_dir.rglob("*.lnk"):
+                            candidates.append(lnk)
 
-                if not candidates:
-                    return
-
-                pythoncom.CoInitialize()
                 changed = False
-                try:
-                    ws = win32com.client.Dispatch("WScript.Shell")
-                    desired = f"{target_ico},0"
-                    for lnk in candidates:
-                        try:
-                            sc = ws.CreateShortcut(str(lnk))
-                            tgt = (sc.TargetPath or "").lower()
-                            if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
-                                if sc.IconLocation != desired:
-                                    sc.IconLocation = desired
-                                    sc.Save()
-                                    changed = True
-                        except Exception:
-                            continue
-                finally:
-                    pythoncom.CoUninitialize()
-
-                if changed:
+                if candidates:
+                    pythoncom.CoInitialize()
                     try:
-                        # Notify Windows Shell / Taskbar to reload updated shortcut icons immediately
-                        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
-                    except Exception:
-                        pass
+                        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+                        shell32.SHChangeNotify.argtypes = [
+                            wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p
+                        ]
+                        ws = win32com.client.Dispatch("WScript.Shell")
+                        desired = f"{target_ico},0"
+                        for lnk in candidates:
+                            try:
+                                sc = ws.CreateShortcut(str(lnk))
+                                tgt = (sc.TargetPath or "").lower()
+                                if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
+                                    if sc.IconLocation != desired:
+                                        sc.IconLocation = desired
+                                        sc.Save()
+                                        changed = True
+                                        try:
+                                            # SHCNE_UPDATEITEM (0x2000), SHCNF_PATHW (0x0005)
+                                            shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(lnk)), None)
+                                        except Exception:
+                                            pass
+                            except Exception:
+                                continue
+                        if changed:
+                            try:
+                                shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+                            except Exception:
+                                pass
+                    finally:
+                        pythoncom.CoUninitialize()
+
+                # Clean up older theme_icon*.ico files AFTER shortcuts point to target_ico
+                for old_ico in ico_dir.glob("theme_icon*.ico"):
+                    if old_ico != target_ico:
+                        try:
+                            old_ico.unlink()
+                        except OSError:
+                            pass
             except Exception:
                 pass
 
-        threading.Thread(target=_sync_shortcuts, args=(ico_path,), daemon=True).start()
+        threading.Thread(target=_sync_shortcuts, args=(ico_path, base_dir), daemon=True).start()
 
     def open_user_guide(self) -> None:
         dlg = UserGuideDialog(self)
@@ -501,8 +601,29 @@ class MainWindow(QMainWindow):
         if isinstance(w, EmbeddedRdpTab):
             w._sync_size()
 
+    def _restore_window_geometry(self) -> None:
+        geom = self.settings.window_geometry
+        if isinstance(geom, list) and len(geom) == 4:
+            target_rect = QRect(geom[0], geom[1], geom[2], geom[3])
+            screens = QApplication.screens()
+            if not screens or any(scr.availableGeometry().intersects(target_rect) for scr in screens):
+                self.setGeometry(target_rect)
+                self._normal_geometry = list(geom)
+                return
+        self.resize(1360, 860)
+
+    def _capture_normal_geometry(self) -> None:
+        if not self.isMaximized() and not self.isMinimized() and self.isVisible():
+            g = self.geometry()
+            self._normal_geometry = [g.x(), g.y(), g.width(), g.height()]
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        self._capture_normal_geometry()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._capture_normal_geometry()
         if not self.isMinimized():
             self._sync_active_rdp_size()
             if hasattr(self, "frost_overlay"):
@@ -530,11 +651,36 @@ class MainWindow(QMainWindow):
                     self.status_board_view._sync_timer()
                 self._sync_window_translucency()
 
+    def eventFilter(self, obj, event):
+        try:
+            if hasattr(self, "workspace_tabs") and obj is self.workspace_tabs.tabBar():
+                if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                    cur_w = self.workspace_tabs.currentWidget()
+                    if isinstance(cur_w, EmbeddedRdpTab) and getattr(cur_w, "_child_hwnd", 0):
+                        tab_idx = self.workspace_tabs.tabBar().tabAt(event.position().toPoint())
+                        if tab_idx >= 0 and tab_idx != self.workspace_tabs.currentIndex():
+                            cur_w.set_ax_visible(False)
+                            QTimer.singleShot(
+                                15,
+                                lambda idx=tab_idx: (
+                                    self.workspace_tabs.setCurrentIndex(idx)
+                                    if 0 <= idx < self.workspace_tabs.count()
+                                    else None
+                                ),
+                            )
+                            return True
+            return super().eventFilter(obj, event)
+        except RuntimeError:
+            return False
+
     def _sync_frost_overlay(self) -> None:
         if not hasattr(self, "frost_overlay"):
             return
         on_hud = self.workspace_tabs.currentIndex() == 0
-        self.frost_overlay.set_active(Colors.IS_FROST and on_hud)
+        self.frost_overlay.set_active(
+            Colors.IS_FROST and not self.isMinimized() and on_hud,
+            snow_enabled=on_hud,
+        )
 
     def _on_ctrl_f(self) -> None:
         w = self.workspace_tabs.currentWidget()
@@ -562,6 +708,8 @@ class MainWindow(QMainWindow):
             target = 1.0
         if abs(self.windowOpacity() - target) > 0.005:
             self.setWindowOpacity(target)
+            if _IS_WINDOWS and self._active_ico_path is not None:
+                QTimer.singleShot(0, self._reapply_win32_icon_only)
 
     def _on_workspace_tab_changed(self, index: int) -> None:
         active_widget = self.workspace_tabs.widget(index)
@@ -581,10 +729,14 @@ class MainWindow(QMainWindow):
             if self._dashboard_dirty:
                 self._dashboard_dirty = False
                 self.dashboard_view.refresh()
+            if self.home_stack.currentWidget() is self.status_board_view:
+                self.status_board_view._sync_timer()
             self.home_stack.update()
             self._sync_frost_overlay()
         else:
             self._sync_frost_overlay()
+            self.status_board_view.stop_polling()
+            self.monitor_view.stop_monitoring()
             # 1. Hide inactive RDP tabs asynchronously
             for tab in self._rdp_tabs.values():
                 if tab is not active_widget:
@@ -597,27 +749,17 @@ class MainWindow(QMainWindow):
                 active_widget.set_ax_visible(True)
                 self._selected_server_id = active_widget.conn.id
                 self.sidebar.select_server(active_widget.conn.id)
-            self.sidebar.set_active("rdp")
+            self.sidebar.set_active("dashboard")
 
     def _navigate(self, key: str) -> None:
         selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
 
-        if key == "rdp":
-            if self.workspace_tabs.count() > 1:
-                # Focus currently selected server's RDP tab if open, else the most recent RDP tab
-                if self._selected_server_id and self._selected_server_id in self._rdp_tabs:
-                    idx = self.workspace_tabs.indexOf(self._rdp_tabs[self._selected_server_id])
-                    if idx > 0:
-                        self.workspace_tabs.setCurrentIndex(idx)
-                        return
-                self.workspace_tabs.setCurrentIndex(self.workspace_tabs.count() - 1)
-            else:
-                self.sidebar.set_active("dashboard")
-                self.workspace_tabs.setCurrentIndex(0)
-            return
-
         self._last_home_section = key
         self.sidebar.set_active(key)
+        if self.workspace_tabs.currentIndex() > 0:
+            cur_w = self.workspace_tabs.currentWidget()
+            if isinstance(cur_w, EmbeddedRdpTab):
+                cur_w.set_ax_visible(False)
         self.workspace_tabs.setCurrentIndex(0)
 
         if key == "dashboard":
@@ -646,6 +788,8 @@ class MainWindow(QMainWindow):
             self.home_stack.setCurrentWidget(self.search_view)
             if selected:
                 self.search_view.target_server(selected)
+        elif key == "alerts":
+            self.home_stack.setCurrentWidget(self.alerts_view)
 
     def open_add_server_dialog(self) -> None:
         dlg = ServerDialog(existing=None, groups=self.store.groups(), parent=self)
@@ -823,14 +967,40 @@ class MainWindow(QMainWindow):
         self.search_view.target_server(conn)
 
     def closeEvent(self, event) -> None:
+        self.status_board_view.save_current_layout()
+        if not self.isMaximized() and not self.isMinimized():
+            g = self.geometry()
+            geom: Optional[list[int]] = [g.x(), g.y(), g.width(), g.height()]
+        else:
+            geom = self._normal_geometry or self.settings.window_geometry
+        self.settings.set_window_state(geom, self.isMaximized(), self.sidebar.is_expanded)
+
         if hasattr(self, "frost_overlay"):
             self.frost_overlay.set_active(False)
+        try:
+            self.workspace_tabs.tabBar().removeEventFilter(self)
+        except RuntimeError:
+            pass
         self.dashboard_view.stop_status_checks()
         self.status_board_view.stop_polling()
         self.ping_view.stop_ping()
         self.ports_view.stop_scan()
         self.monitor_view.stop_monitoring()
         self.search_view.stop_search()
+        self.alerts_view.shutdown()
         while self.workspace_tabs.count() > 1:
             self._close_workspace_tab(self.workspace_tabs.count() - 1)
+        if _IS_WINDOWS:
+            try:
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                user32.DestroyIcon.argtypes = [wintypes.HANDLE]
+                user32.DestroyIcon.restype = wintypes.BOOL
+                if self._hicon_big:
+                    user32.DestroyIcon(self._hicon_big)
+                    self._hicon_big = 0
+                if self._hicon_small:
+                    user32.DestroyIcon(self._hicon_small)
+                    self._hicon_small = 0
+            except Exception:
+                pass
         super().closeEvent(event)

@@ -1,18 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-from PyInstaller.utils.hooks import collect_submodules
-
 hiddenimports = [
     "pythoncom",
     "pywintypes",
     "win32com",
     "win32com.client",
+    "win32com.propsys",
+    "win32com.propsys.propsys",
+    "win32com.propsys.pscon",
+    "win32com.shell",
+    "win32com.shell.shell",
     "win32gui",
-    "win32ui",
     "win32con",
-    "win32process",
-    "win32api",
     "psutil",
+    "sqlite3",
+    "win32crypt",
     "PySide6.QtSvg",
 ]
 

@@ -36,6 +36,9 @@ class AppSettings:
         self.local_pinned: bool = False
         self.tile_sizes: dict[str, list[int]] = {}
         self.tile_order: list[str] = []
+        self.window_geometry: Optional[list[int]] = None
+        self.window_maximized: bool = False
+        self.sidebar_expanded: bool = True
         self.load()
 
     def load(self) -> None:
@@ -57,6 +60,20 @@ class AppSettings:
         self.accent = a if a in VALID_ACCENTS else "blue"
         self.refresh_sec = r if r in VALID_REFRESH_SECS else 2
         self.local_pinned = bool(data.get("local_pinned", False))
+        self.window_maximized = bool(data.get("window_maximized", False))
+        self.sidebar_expanded = bool(data.get("sidebar_expanded", True))
+
+        raw_geom = data.get("window_geometry")
+        self.window_geometry = None
+        if isinstance(raw_geom, (list, tuple)) and len(raw_geom) == 4:
+            try:
+                gx, gy, gw, gh = int(raw_geom[0]), int(raw_geom[1]), int(raw_geom[2]), int(raw_geom[3])
+                if gw >= 800 and gh >= 540:
+                    gw = max(960, min(7680, gw))
+                    gh = max(640, min(4320, gh))
+                    self.window_geometry = [gx, gy, gw, gh]
+            except (TypeError, ValueError):
+                self.window_geometry = None
 
         raw_sizes = data.get("tile_sizes", {})
         cleaned: dict[str, list[int]] = {}
@@ -64,8 +81,8 @@ class AppSettings:
             for sid, pair in raw_sizes.items():
                 if isinstance(pair, (list, tuple)) and len(pair) == 2:
                     try:
-                        w = max(250, min(1800, int(pair[0])))
-                        h = max(230, min(860, int(pair[1])))
+                        w = max(240, min(3840, int(pair[0])))
+                        h = max(220, min(1600, int(pair[1])))
                         cleaned[str(sid)] = [w, h]
                     except (TypeError, ValueError):
                         continue
@@ -84,6 +101,22 @@ class AppSettings:
         else:
             self.tile_order = []
 
+    def set_window_state(
+        self,
+        geometry: Optional[list[int]],
+        maximized: bool,
+        sidebar_expanded: bool,
+    ) -> None:
+        if isinstance(geometry, (list, tuple)) and len(geometry) == 4:
+            try:
+                gx, gy, gw, gh = int(geometry[0]), int(geometry[1]), int(geometry[2]), int(geometry[3])
+                self.window_geometry = [gx, gy, max(960, min(7680, gw)), max(640, min(4320, gh))]
+            except (TypeError, ValueError):
+                pass
+        self.window_maximized = bool(maximized)
+        self.sidebar_expanded = bool(sidebar_expanded)
+        self.save()
+
     def set_local_pinned(self, pinned: bool) -> None:
         if self.local_pinned != bool(pinned):
             self.local_pinned = bool(pinned)
@@ -91,6 +124,17 @@ class AppSettings:
 
     def set_tile_order(self, order: list[str]) -> None:
         self.tile_order = list(dict.fromkeys(str(s) for s in order if s))
+        self.save()
+
+    def set_tile_layout(self, order: list[str], sizes: dict[str, tuple[int, int]]) -> None:
+        if order:
+            self.tile_order = list(dict.fromkeys(str(s) for s in order if s))
+        for sid, pair in sizes.items():
+            if pair and len(pair) == 2:
+                self.tile_sizes[str(sid)] = [
+                    max(240, min(3840, int(pair[0]))),
+                    max(220, min(1600, int(pair[1]))),
+                ]
         self.save()
 
     def get_tile_size(self, server_id: str) -> Optional[tuple[int, int]]:
@@ -101,8 +145,8 @@ class AppSettings:
 
     def set_tile_size(self, server_id: str, width: int, height: int) -> None:
         self.tile_sizes[server_id] = [
-            max(250, min(1800, int(width))),
-            max(230, min(860, int(height))),
+            max(240, min(3840, int(width))),
+            max(220, min(1600, int(height))),
         ]
         self.save()
 
@@ -137,6 +181,9 @@ class AppSettings:
             "local_pinned": self.local_pinned,
             "tile_sizes": self.tile_sizes,
             "tile_order": self.tile_order,
+            "window_geometry": self.window_geometry,
+            "window_maximized": self.window_maximized,
+            "sidebar_expanded": self.sidebar_expanded,
         }
         try:
             tmp = self.path.with_suffix(".tmp")

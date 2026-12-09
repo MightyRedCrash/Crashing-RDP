@@ -50,6 +50,7 @@ Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)
 
 - **Reloj por servidor**: cada tarjeta muestra una insignia con la hora actual del sistema operativo remoto (`Win32_OperatingSystem.LocalDateTime`) y corrige el cálculo de `Uptime` entre zonas horarias distintas.
 - **Redimensionar y reordenar**: arrastrá la esquina inferior derecha de un recuadro para cambiar su tamaño (al estirarlo verticalmente muestra CPU y detalle de discos) o arrastralo desde su barra superior para moverlo a cualquier posición.
+- **Memoria persistente entre sesiones**: al cerrar y volver a abrir Crashing-RDP, conserva automáticamente las dimensiones exactas y el orden en que dejaste alineados todos los servidores, junto con el tamaño, posición y estado maximizado de la ventana y el estado de la barra lateral.
 - **Botón Reacomodar**: limpia tamaños y orden manuales en un clic, acomodando todos los servidores fijados en una grilla responsiva uniforme.
 - **Frecuencia configurable**: refresco por defecto cada `2s`, ajustable en vivo a `1s`, `2s` o `5s`.
 - **Protocolos remotos (en cascada)**:
@@ -68,11 +69,32 @@ Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)
 
 ## 5. Diagnóstico de red
 - **Ping ICMP nativo**: basado en `iphlpapi.dll` (`IcmpSendEcho`), con gráfica en vivo, RTT actual/promedio/mín/máx, pérdida de paquetes y **Jitter**.
-- **Escáner de Puertos TCP**: escaneo paralelo que reporta puertos **abiertos y cerrados**, servicio, latencia y banner TCP, con presets listos y rangos personalizados.
+- **Escáner de Puertos TCP y Comparador Multi-Servidor**: escaneo paralelo que reporta puertos **abiertos y cerrados**, servicio, latencia y banner TCP, con presets listos y rangos personalizados. Incluye el botón **Comparar servidores (2-3)** con pestañas **Todos**, **Abiertos**, **Cerrados** y **Diferencias** (resaltando discrepancias en ámbar), y remarca siempre con `★` los puertos de monitoreo de **Crashing-RDP** (`135` WMI/RPC, `5985` WinRM HTTP y `5986` WinRM HTTPS).
 
 ---
 
-## 6. Seguridad y privacidad
+## 6. Búsqueda de archivos
+El módulo **Búsqueda** permite buscar archivos, documentos y carpetas (`*.pdf`, `*.txt`, `factura`, etc.) en los discos locales y externos (`C:\`, `D:\`, `E:\`, etc.) de tu PC o servidores remotos:
+
+- **Alcance de discos**: filtrá por *Todos los discos*, *Solo discos locales*, *Solo externos / red* o una unidad específica (`C:\`, `D:\`, etc.).
+- **Orden priorizado por perfil**: busca primero en el perfil de la sesión conectada (`C:\Users\<usuario>` — *Desktop/Escritorio*, *Documents/Documentos*, *Downloads/Descargas*), continúa con `Administrator` / `Administrador`, luego el resto de `Users` y después el resto de `C:\` y discos externos (`D:\`, `E:\`...), salteando `Windows` y `AppData` salvo que se tilden.
+- **Transportes automáticos**: utiliza **WinRM** cuando está abierto en el servidor o **SMB** paralelo (`\\servidor\C$`, `D$`...) autenticando con tus credenciales guardadas.
+- **Vista y copia en ruta Local / Remota**: botón superior para intercalar la vista entre **Ruta Remota (`\\servidor\C$\...`)** y **Ruta Normal (`C:\...`)**, más opciones al copiar para elegir **Local (`C:\`)** o **Remota (`C$`)** (archivo completo o carpeta contenedora) y apertura directa en el Explorador de Windows.
+- **Grilla adaptable, filtros y ordenamiento**: columnas redimensionables para ver rutas completas, filtro en vivo y orden por fecha de modificación, nombre o tamaño.
+
+---
+
+## 7. Crashing-Alerts! (Alertas WhatsApp y Resúmenes)
+Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el ícono de admiración `!` rojo:
+
+- **Alertas por picos sostenidos (>5s)**: vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos a WhatsApp cuando **Procesador/CPU** o **Memoria RAM** superan su umbral de forma sostenida, informando siempre el **porcentaje real actual medido** y combinando picos simultáneos.
+- **Resúmenes programados**: permite programar envíos automáticos (por ejemplo todos los **lunes a las 09:00** con los promedios y picos de CPU/RAM del **fin de semana**, o cualquier día/período elegido) respaldados en el historial SQLite `data/metrics_history.db`, con botón **Enviar resumen ahora**.
+- **Pasarelas y seguridad**: soporta **CallMeBot** (validando respuesta real más allá de `HTTP 200`), **WhatsApp Cloud API (Meta)** y **Webhook JSON**, cifrando las claves/tokens en disco con Windows DPAPI.
+- **Monitoreo continuo**: permanece activo mientras trabajás en sesiones RDP o minimizás Crashing-RDP.
+
+---
+
+## 8. Seguridad y privacidad
 - **Cifrado Windows DPAPI (`CurrentUser`)**: contraseñas (`data/connections.json`), notas e historial de portapapeles (`data/notes/<id>.json`) se cifran con `CryptProtectData` vinculado a tu sesión de Windows. Si copiás `data/` a otra PC, los secretos no pueden descifrarse y deberás reingresar la clave una vez.
 - **WMI endurecido**: siempre aplica `AuthenticationLevel = 6 (PktPrivacy)`.
 - **Cero telemetría**: no se conecta a ningún servicio externo; todo el tráfico es estrictamente local entre tu PC y tus servidores.
@@ -80,9 +102,19 @@ Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)
 
 ---
 
-## 7. Perks, personalización y atajos
-- **6 temas visuales**: **Default**, **Valves** (*Aperture* y *Black Mesa*), **Retro**, **2007** (*Aero* y *Dark OBC* translúcidos en HUD), **Vape VI** y **Frost Throne** (Warcraft III: The Frozen Throne con animación de nieve inferior en el HUD).
+## 9. Perks, temas y atajos
+- **6 temas visuales**: **Default**, **Valves** (*Aperture* y *Black Mesa*), **Retro**, **2007** (*Aero* y *Dark OBC* translúcidos en HUD), **Vape VI** y **Frost Throne** (Warcraft III: The Frozen Throne con bordes cristalinos congelados y nieve acumulada en todo el borde inferior).
 - **5 colores de énfasis** (en **Default**): *Azul original*, *Verde*, *Rojo*, *Amarillo* y **Magenta**.
-- **Logo y logotipo adaptables**: el logo de la barra superior, su tipografía y el ícono de ventana/barra de tareas (y acceso directo del Escritorio si existe) se adaptan en vivo al tema y color elegidos.
+- **Logo y barra de tareas adaptables (Windows 11)**: el logo superior, su tipografía y el ícono multi-resolución (`BMP+PNG`) de la ventana, barra de tareas y accesos fijados (`IPropertyStore`) se adaptan en vivo al tema y color elegidos.
+- **Herramienta integrada Crashing-Alerts! + Crashing-Search**: monitoreo proactivo y alertas/resúmenes por WhatsApp integrados bajo `HERRAMIENTAS` (ícono `!` rojo), además de búsqueda rápida en servidores.
 - **Arquitectura anticongelamiento**: retiro asíncrono de hilos de red y cierre en segundo plano de subprocesos RDP (`< 10 ms` en hilo gráfico incluso con servidores caídos).
 - **Atajos**: `Ctrl+N` (Nueva conexión), `Ctrl+F` (Buscar), `Ctrl+B` (Barra lateral), `Esc` (Cerrar vista ampliada), `F1` (Guía de Usuario).
+
+---
+
+## 10. Info
+- **Aplicación**: Crashing-RDP
+- **Versión**: `2.5.7`
+- **Última fecha de modificación**: `09/12/2026`
+- **Novedades de interfaz**: integración completa de **Crashing-Alerts!** dentro de `HERRAMIENTAS` (ícono `!` rojo), comparador multi-servidor de puertos con pestaña **Diferencias** y puertos `135/5985/5986` remarcados, interfaz *responsive* con envoltura automática de botones, cambio ágil de pestañas RDP sin bloqueos, bordes congelados + nieve acumulada en **Frost Throne**, e ícono antidormir de 3 Z tachado inverso (`Zzz`).
+- **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

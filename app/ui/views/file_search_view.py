@@ -31,6 +31,7 @@ from app.services.file_search_service import (
     format_search_path,
 )
 from app.ui.theme import Colors, svg_icon
+from app.ui.widgets.flow_layout import WrapFlowLayout
 
 _LOCAL_SEARCH_ID = "__local_pc__"
 
@@ -79,16 +80,15 @@ class FileSearchView(QWidget):
         # Compact search toolbar
         strip = QFrame()
         strip.setObjectName("ToolbarStrip")
-        sl = QHBoxLayout(strip)
-        sl.setContentsMargins(12, 8, 12, 8)
-        sl.setSpacing(8)
+        sl = WrapFlowLayout(strip, margin=10, h_spacing=8, v_spacing=8)
 
         self.cb_server = QComboBox()
-        self.cb_server.setMinimumWidth(190)
+        self.cb_server.setMinimumWidth(145)
+        self.cb_server.setMaximumWidth(220)
         sl.addWidget(self.cb_server)
 
         self.cb_scope = QComboBox()
-        self.cb_scope.setMinimumWidth(165)
+        self.cb_scope.setMinimumWidth(145)
         self.cb_scope.addItem("Todos (Locales + Externos)", "all")
         self.cb_scope.addItem("Solo discos locales", "local")
         self.cb_scope.addItem("Solo externos / red", "external")
@@ -97,10 +97,11 @@ class FileSearchView(QWidget):
         sl.addWidget(self.cb_scope)
 
         self.ed_query = QLineEdit()
+        self.ed_query.setMinimumWidth(160)
         self.ed_query.setPlaceholderText("Nombre o patrón (ej: factura, *.pdf, Softland, *.log)...")
         self.ed_query.setClearButtonEnabled(True)
         self.ed_query.returnPressed.connect(self.start_search)
-        sl.addWidget(self.ed_query, 1)
+        sl.addWidget(self.ed_query)
 
         self.btn_search = QPushButton("  Buscar")
         self.btn_search.setObjectName("PrimaryBtn")

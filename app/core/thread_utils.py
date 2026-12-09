@@ -52,17 +52,6 @@ def retire_worker(worker: Optional[QThread], *signals) -> None:
         _RETIRING_WORKERS.discard(worker)
 
 
-def active_retiring_count() -> int:
-    """Returns the number of background workers currently winding down."""
-    for w in list(_RETIRING_WORKERS):
-        try:
-            if not w.isRunning():
-                _cleanup_retired(w)
-        except RuntimeError:
-            _RETIRING_WORKERS.discard(w)
-    return len(_RETIRING_WORKERS)
-
-
 def wait_retired_workers(timeout_ms_each: int = 400) -> None:
     """Best-effort drain called after the main window closes and Qt event loop exits."""
     for w in list(_RETIRING_WORKERS):

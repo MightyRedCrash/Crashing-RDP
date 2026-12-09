@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -399,13 +398,3 @@ class ServerCard(QFrame):
         menu.addSeparator()
         menu.addAction(svg_icon("trash", Colors.DANGER, 15), "Eliminar servidor", lambda: self.delete_requested.emit(self.conn.id))
         menu.exec(anchor.mapToGlobal(QPoint(0, anchor.height() + 4)))
-
-    @staticmethod
-    def _format_last_connected(iso_str: str) -> str:
-        if not iso_str:
-            return "Última conexión: Nunca"
-        try:
-            dt = datetime.fromisoformat(iso_str)
-            return f"Última conexión: {dt.strftime('%d/%m/%Y %H:%M')}"
-        except ValueError:
-            return f"Última conexión: {iso_str}"

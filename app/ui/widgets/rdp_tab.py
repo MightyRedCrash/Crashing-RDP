@@ -438,13 +438,13 @@ class EmbeddedRdpTab(QWidget):
                 f"border: 1px solid {Colors.SUCCESS}; border-radius: 6px; padding: 3px; }}"
             )
             self.btn_keepalive.setToolTip(
-                "Anti-inactividad ACTIVO (Zz tachado)\n"
+                "Anti-inactividad ACTIVO (Zzz tachado)\n"
                 "Enviando micro-movimiento silencioso cada 45s para evitar desconexión por inactividad."
             )
         else:
             self.btn_keepalive.setStyleSheet("")
             self.btn_keepalive.setToolTip(
-                "Evitar desconexión por inactividad (Zz tachado):\n"
+                "Evitar desconexión por inactividad (Zzz tachado):\n"
                 "Al activarlo, envía un micro-movimiento de 1 px cada 45s en este servidor "
                 "para mantener la sesión viva sin afectar tu trabajo."
             )
@@ -553,13 +553,13 @@ class EmbeddedRdpTab(QWidget):
         the WS_CHILD RdpHost.exe process naturally deactivates Qt's top-level event focus!
         RdpHost.exe's own WH_MOUSE_LL + foreground guard handles desktop/taskbar clicks cleanly.
         """
+        if not self._remote_focused or event.type() != QEvent.Type.MouseButtonPress:
+            return False
         if not self.isVisible():
             return False
-        if event.type() == QEvent.Type.MouseButtonPress:
-            if isinstance(obj, QWidget):
-                if obj is not self.rdp_host and not self.rdp_host.isAncestorOf(obj):
-                    if self._remote_focused:
-                        self.release_remote_keyboard()
+        if isinstance(obj, QWidget):
+            if obj is not self.rdp_host and not self.rdp_host.isAncestorOf(obj):
+                self.release_remote_keyboard()
         return False
 
     def _on_panel_pushed_clipboard(self, text: str) -> None:
@@ -575,7 +575,10 @@ class EmbeddedRdpTab(QWidget):
             return
         if _IS_WINDOWS:
             try:
-                seq = int(ctypes.windll.user32.GetClipboardSequenceNumber())
+                user32 = ctypes.windll.user32
+                if not user32.IsClipboardFormatAvailable(13):  # CF_UNICODETEXT
+                    return
+                seq = int(user32.GetClipboardSequenceNumber())
                 if seq == self._last_clip_seq:
                     return
                 self._last_clip_seq = seq
@@ -1022,6 +1025,13 @@ class EmbeddedRdpTab(QWidget):
     def set_ax_visible(self, visible: bool) -> None:
         if not visible:
             self.release_remote_keyboard()
+            self._clip_poll_timer.stop()
+            self._thumb_timer.stop()
+        else:
+            if not self._clip_poll_timer.isActive():
+                self._clip_poll_timer.start()
+            if self._connected and not self._thumb_timer.isActive():
+                self._thumb_timer.start()
         if not self._proc or self._proc.poll() is not None:
             return
         if _IS_WINDOWS:

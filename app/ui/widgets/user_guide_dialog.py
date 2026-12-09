@@ -1,4 +1,4 @@
-"""Integrated User Guide, Security & Perks viewer accessible from the top TitleBar (F1)."""
+"""Integrated User Guide, Security, File Search, Perks & Info viewer accessible from TitleBar (F1)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.core.version import APP_LAST_MODIFIED, APP_VERSION
 from app.ui.theme import Colors, build_themed_logo_pixmap, svg_icon
 
 
@@ -23,8 +24,8 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
     (
         "1. Inicio rápido y uso",
         "grid",
-        """
-<h2>Bienvenido a Crashing-RDP 2.5.7</h2>
+        f"""
+<h2>Bienvenido a Crashing-RDP {APP_VERSION}</h2>
 <p><b>Crashing-RDP</b> es un gestor portable de escritorio remoto (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.</p>
 
 <h3>Primeros pasos</h3>
@@ -53,7 +54,7 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
 <h3>Botón Anti-inactividad (Zz tachado)</h3>
 <ul>
   <li>En la barra de cada pestaña RDP encontrás el ícono <b>Zz tachado</b>.</li>
-  <li>Al activarlo (se resalta en verde), cada <b>45 segundos</b> envía un micro-movimiento silencioso de <b>1 píxel</b> dentro de la sesión remota cuando no estás escribiendo ni moviendo el cursor en ese servidor.</li>
+  <li>Al activarlo (se resalta en verde), cada <b>45 segundos</b> envía un micro-movimiento silencioso de <b>1 píxel</b> dentro de la sesión remota cuando no estás operando activamente esa ventana.</li>
   <li><b>Sin interferencias:</b> no hace clic, no escribe, no roba foco y no mueve tu mouse físico local; solo reinicia el contador de inactividad de Windows Server / RDS mientras la pestaña siga abierta.</li>
 </ul>
 
@@ -87,10 +88,11 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
 <h2>Monitoreo sin agente y Panel de Estado</h2>
 <p>Crashing-RDP monitorea <b>CPU, RAM, Discos lógicos, Red entrante/saliente (↓ RX / ↑ TX)</b> y la <b>hora actual real de cada servidor</b> sin instalar ningún agente en el destino.</p>
 
-<h3>Reloj en vivo y distribución libre</h3>
+<h3>Reloj en vivo, distribución libre y memoria entre sesiones</h3>
 <ul>
   <li><b>Hora actual por servidor:</b> cada recuadro muestra una insignia con el reloj propio del sistema operativo del servidor (obtenido de <code>Win32_OperatingSystem.LocalDateTime</code>), útil para detectar desfases horarios o servidores en otras zonas.</li>
   <li><b>Redimensionar y reordenar:</b> arrastrá la esquina inferior derecha de cualquier recuadro para agrandarlo (al estirarlo verticalmente revela CPU y detalle de discos) o arrastralo desde su barra superior para cambiarlo de lugar.</li>
+  <li><b>Memoria persistente entre sesiones:</b> al cerrar y volver a abrir Crashing-RDP, conserva automáticamente las dimensiones exactas y el orden en que dejaste alineados todos los servidores, junto con el tamaño/posición/estado maximizado de la ventana y si la barra lateral estaba expandida o contraída.</li>
   <li><b>Botón Reacomodar:</b> restaura tamaños y orden manuales en un clic, organizando todos los servidores fijados en columnas responsivas uniformes adaptadas al ancho de tu ventana.</li>
   <li><b>Frecuencia de refresco:</b> por defecto cada <b>2s</b>; pasá el cursor o hacé clic sobre el selector <code>2s</code> para elegir <code>1s</code>, <code>2s</code> o <code>5s</code> (o pausar el refresco automático).</li>
 </ul>
@@ -119,21 +121,61 @@ En el servidor: Enable-PSRemoting -Force</pre>
   <li>Soporta modo continuo o ráfagas configurables (4, 10, 25, 100 paquetes) e intervalo personalizable.</li>
 </ul>
 
-<h3>Escáner de Puertos</h3>
+<h3>Escáner de Puertos y Comparador Multi-Servidor</h3>
 <ul>
   <li>Escaneo paralelo de alta velocidad que informa tanto puertos <b>abiertos</b> como <b>cerrados</b>, servicio detectado, latencia y banner TCP.</li>
-  <li>Incluye presets listos (<i>Windows &amp; RDP</i>, <i>Top 35 Comunes</i>, <i>Web &amp; APIs</i>, <i>Bases de Datos</i>) y rangos manuales (ej: <code>22, 80, 443, 3389, 8000-8020</code>).</li>
-</ul>
-
-<h3>Búsqueda de Archivos (Discos Locales y Externos)</h3>
-<ul>
-  <li>Elegí cualquier servidor en el menú <b>Búsqueda</b>, filtrá por todos los discos, solo locales, solo externos/red o una unidad puntual (<code>C:\\</code>, <code>D:\\</code>, etc.) y buscá por nombre o comodín (ej: <code>*.pdf</code>, <code>factura</code>).</li>
-  <li>Usá el botón de la derecha (<b>Ruta: Local (C:\\)</b> / <b>Ruta: Remota (C$)</b>) para intercalar en vivo cómo se muestran las rutas y copiarlas tanto en formato local (<code>C:\\...</code>) como remoto administrativo (<code>\\\\servidor\\C$\\...</code>).</li>
+  <li>Incluye presets listos (<i>Windows &amp; RDP</i>, <i>Top 35 Comunes</i>, <i>Web &amp; APIs</i>, <i>Bases de Datos</i>) y rangos manuales (ej: <code>22, 80, 443, 3389, 5985-5986</code>).</li>
+  <li><b>Comparar servidores (2–3):</b> botón superior para enfrentar dos o tres servidores lado a lado con pestañas <b>Todos</b>, <b>Abiertos</b>, <b>Cerrados</b> y <b>Diferencias</b> (resalta en ámbar los puertos donde los servidores no coinciden).</li>
+  <li><b>Puertos de monitoreo destacados:</b> remarca siempre con estrella cian (<code>★</code>) los puertos utilizados por Crashing-RDP para monitorear recursos (<code>135</code> WMI/RPC, <code>5985</code> WinRM HTTP y <code>5986</code> WinRM HTTPS).</li>
 </ul>
 """,
     ),
     (
-        "6. Seguridad y privacidad",
+        "6. Búsqueda de archivos",
+        "search",
+        """
+<h2>Búsqueda de archivos en discos locales y externos</h2>
+<p>El módulo <b>Búsqueda</b> permite localizar archivos, documentos y carpetas (por ejemplo <code>*.pdf</code>, <code>*.txt</code>, <code>factura</code>) tanto en tu equipo local como en servidores Windows remotos a través de sus discos locales y externos (<code>C:\\</code>, <code>D:\\</code>, <code>E:\\</code>, etc.).</p>
+
+<h3>Alcance de discos y orden inteligente de escaneo</h3>
+<ul>
+  <li><b>Filtro de unidades:</b> elegí escanear <i>Todos los discos</i>, <i>Solo discos locales</i>, <i>Solo externos / red</i> o una unidad puntual (<code>C:\\</code>, <code>D:\\</code>, etc.).</li>
+  <li><b>Orden priorizado por perfil:</b> para encontrar archivos de trabajo al instante, la búsqueda arranca primero por el perfil de la sesión conectada (<code>C:\\Users\\&lt;usuario&gt;</code> — <i>Desktop/Escritorio</i>, <i>Documents/Documentos</i> y <i>Downloads/Descargas</i> primero), sigue por los perfiles <code>Administrator</code> / <code>Administrador</code>, continúa con el resto de carpetas dentro de <code>Users</code>, y finalmente recorre el resto de <code>C:\\</code> y los discos externos (<code>D:\\</code>, <code>E:\\</code>...).</li>
+  <li><b>Transportes automáticos:</b> usa <b>WinRM</b> en servidor cuando está disponible o recursos administrativos <b>SMB</b> paralelos (<code>\\\\servidor\\C$</code>, <code>D$</code>...) con tus credenciales guardadas. Saltea <code>Windows</code> y <code>AppData</code> por defecto para máxima velocidad (opcional si se tilda).</li>
+</ul>
+
+<h3>Visualización de rutas, copia, filtros y orden</h3>
+<ul>
+  <li><b>Selector de vista superior:</b> alterná arriba entre ver la tabla en formato <b>Ruta Remota (<code>\\\\servidor\\C$\\...</code>)</b> o <b>Ruta Normal (<code>C:\\...</code>)</b>. Al seleccionar un servidor remoto se muestra automáticamente el indicador de conexión remota.</li>
+  <li><b>Elección al copiar:</b> al querer copiar una coincidencia podés elegir si querés copiar la dirección en formato <b>Local (<code>C:\\...</code>)</b> o en formato <b>Remoto (<code>\\\\servidor\\C$\\...</code>)</b>, copiar solo la carpeta contenedora o abrirla directamente en el Explorador de Windows.</li>
+  <li><b>Grilla adaptable, filtros y ordenamiento:</b> arrastrá y ensanchá las columnas para visualizar rutas completas sin recortes, filtrá los resultados en vivo y ordená por fecha de modificación, nombre o tamaño.</li>
+</ul>
+""",
+    ),
+    (
+        "7. Crashing-Alerts!",
+        "alert_excl",
+        """
+<h2>Crashing-Alerts! — Alertas WhatsApp y Resúmenes Programados</h2>
+<p>Integrado dentro de <b>HERRAMIENTAS</b> con el ícono de admiración <code>!</code> rojo, <b>Crashing-Alerts!</b> vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos automáticos a tu <b>WhatsApp</b>.</p>
+
+<h3>Alertas por picos sostenidos (&gt;5 segundos)</h3>
+<ul>
+  <li><b>Umbrales configurables:</b> definí porcentajes independientes para <b>Procesador/CPU</b> y <b>Memoria RAM</b>, duración mínima sostenida (por defecto <code>5 s</code>), intervalo de muestreo (<code>1s</code>/<code>2s</code>), <i>cooldown</i> anti-spam y aviso de recuperación.</li>
+  <li><b>Porcentaje real medido:</b> cada mensaje comienza con <code>Mensaje automático enviado por Crashing Alerts!</code> e informa qué servidor superó qué recurso junto al <b>porcentaje real actual medido</b> (combinando CPU + RAM en un único mensaje cuando ambos picos coinciden).</li>
+  <li><b>Monitoreo continuo:</b> sigue vigilando incluso mientras trabajás en pestañas RDP o minimizás Crashing-RDP.</li>
+  <li><b>Pasarelas y seguridad:</b> soporta <b>CallMeBot</b> (validando confirmación real de encolado/envío), <b>WhatsApp Cloud API (Meta)</b> y <b>Webhook JSON</b>, con claves/tokens cifrados en disco vía <b>Windows DPAPI</b>.</li>
+</ul>
+
+<h3>Resúmenes programados (ej. lunes con promedios del fin de semana)</h3>
+<ul>
+  <li><b>Días y horario a elección:</b> activá <i>Resumen programado</i>, elegí uno o varios días de envío (por defecto <b>Lunes 09:00</b>) y probalo en cualquier momento con <b>Enviar resumen ahora</b>.</li>
+  <li><b>Períodos disponibles:</b> <i>Fin de semana (Sáb y Dom)</i>, <i>Últimas 24 horas</i>, <i>Últimas 48 horas</i>, <i>Últimos 7 días</i>, <i>Semana laboral (Lun a Vie)</i> o <i>Días específicos (últimos 7 días)</i>, calculando promedios y máximos desde el historial local <code>metrics_history.db</code>.</li>
+</ul>
+""",
+    ),
+    (
+        "8. Seguridad y privacidad",
         "lock",
         """
 <h2>Seguridad, cifrado y manejo de credenciales</h2>
@@ -148,20 +190,21 @@ En el servidor: Enable-PSRemoting -Force</pre>
 """,
     ),
     (
-        "7. Perks, temas y atajos",
+        "9. Perks, temas y atajos",
         "zap",
         """
 <h2>Perks, personalización y arquitectura</h2>
 <h3>Temas visuales, estilos y colores de énfasis</h3>
 <ul>
-  <li><b>6 temas en el desplegable:</b> <b>Default</b>, <b>Valves</b> (estilos <i>Aperture</i> y <i>Black Mesa</i>), <b>Retro</b> (consola), <b>2007</b> (estilos translúcidos <i>Aero</i> y <i>Dark OBC</i>), <b>Vape VI</b> (synthwave neón) y <b>Frost Throne</b> (Warcraft III: The Frozen Throne con animación de nieve inferior en el HUD).</li>
+  <li><b>6 temas en el desplegable:</b> <b>Default</b>, <b>Valves</b> (estilos <i>Aperture</i> y <i>Black Mesa</i>), <b>Retro</b> (consola), <b>2007</b> (estilos translúcidos <i>Aero</i> y <i>Dark OBC</i>), <b>Vape VI</b> (synthwave neón) y <b>Frost Throne</b> (Warcraft III: The Frozen Throne con bordes cristalinos congelados y nieve acumulada inferior estilo Antigravity).</li>
   <li><b>5 colores de énfasis:</b> <i>Azul original</i>, <i>Verde</i>, <i>Rojo</i>, <i>Amarillo</i> y <b>Magenta</b> disponibles al usar el tema <b>Default</b>.</li>
-  <li><b>Logo e ícono adaptables:</b> el logotipo de la barra superior, la tipografía del título y el ícono de ventana/barra de tareas cambian automáticamente según tu tema y color de énfasis elegido.</li>
+  <li><b>Logo e ícono en barra de tareas sincronizados (Windows 11):</b> el logotipo superior, la tipografía del título y el ícono multi-resolución (<code>BMP+PNG</code>) de la ventana, barra de tareas y accesos fijados (<code>IPropertyStore</code>) cambian automáticamente al tema elegido.</li>
+  <li><b>Herramienta integrada Crashing-Alerts! + módulo Crashing-Search:</b> alertas y resúmenes programados por WhatsApp integrados directamente bajo <code>HERRAMIENTAS</code> (ícono <code>!</code> rojo) más búsqueda rápida en disco compartiendo credenciales DPAPI.</li>
 </ul>
 
 <h3>Arquitectura anticongelamiento</h3>
 <ul>
-  <li>Todos los hilos de monitoreo, ping y escaneo de puertos usan retiro asíncrono sin bloqueo: cambiar de servidor, detener pruebas o cerrar pestañas responde en <b>menos de 10 ms</b> incluso si un servidor remoto no responde o está detrás de un firewall.</li>
+  <li>Todos los hilos de monitoreo, ping, búsqueda y escaneo de puertos usan retiro asíncrono sin bloqueo: cambiar de servidor, detener pruebas o cerrar pestañas responde en <b>menos de 10 ms</b> incluso si un servidor remoto no responde o está detrás de un firewall.</li>
 </ul>
 
 <h3>Atajos de teclado</h3>
@@ -174,6 +217,31 @@ En el servidor: Enable-PSRemoting -Force</pre>
 </ul>
 """,
     ),
+    (
+        "10. Info",
+        "info",
+        f"""
+<h2>Información de la versión</h2>
+<ul>
+  <li><b>Aplicación:</b> Crashing-RDP</li>
+  <li><b>Versión actual:</b> <code>{APP_VERSION}</code></li>
+  <li><b>Última fecha de modificación:</b> <code>{APP_LAST_MODIFIED}</code></li>
+  <li><b>Arquitectura:</b> Portable para Windows · PySide6 + motor nativo <code>RdpHost.exe</code> + Cifrado Windows DPAPI</li>
+  <li><b>Política de documentación:</b> cada nueva mejora o funcionalidad incorporada a Crashing-RDP suma su propio apartado en esta Guía de Usuario junto con la actualización de versión y fecha.</li>
+</ul>
+
+<h3>Novedades recientes ({APP_VERSION} · {APP_LAST_MODIFIED})</h3>
+<ul>
+  <li><b>Búsqueda de archivos documentada y priorizada:</b> escaneo en discos locales/externos empezando por el perfil de la sesión conectada (<code>Users\\&lt;usuario&gt;</code>) y <code>Administrator</code>, con vista intercalable y copia a elección entre ruta normal (<code>C:\\</code>) y remota (<code>C$</code>).</li>
+  <li><b>Memoria de alineación en Panel de Estado:</b> guarda y restaura entre sesiones las dimensiones y orden exacto de cada servidor fijado, tamaño/estado de ventana y barra lateral.</li>
+  <li><b>Sincronización de ícono en Windows 11:</b> actualización automática del ícono según tema tanto en la ventana abierta como en accesos anclados en la barra de tareas y Escritorio.</li>
+  <li><b>Crashing-Alerts! integrado en HERRAMIENTAS:</b> acceso directo desde la barra izquierda con ícono de signo de admiración <code>!</code> rojo, alertas por WhatsApp con porcentaje real medido y programación de resúmenes (como los lunes con promedios de CPU/RAM del fin de semana).</li>
+  <li><b>Frost Throne renovado:</b> bordes y esquinas cristalinas congeladas en toda la ventana junto a nevada reactiva y nieve acumulada en todo el borde inferior.</li>
+  <li><b>Comparador de puertos y respuesta ágil:</b> comparación simultánea de 2 o 3 servidores en Puertos con pestaña <b>Diferencias</b> y puertos de monitoreo (<code>135</code>, <code>5985</code>, <code>5986</code>) siempre remarcados; diseño <i>responsive</i> en toda la app y cambio de pestañas RDP sin bloqueos.</li>
+  <li><b>Purga interna y barra unificada:</b> limpieza de código legacy y simplificación del panel izquierdo bajo un único botón <b>Conexiones</b> (ícono de computadora y contador de sesiones activas).</li>
+</ul>
+""",
+    ),
 ]
 
 
@@ -182,7 +250,7 @@ class UserGuideDialog(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Guía de Usuario — Crashing-RDP 2.5.7")
+        self.setWindowTitle(f"Guía de Usuario — Crashing-RDP {APP_VERSION}")
         self.setMinimumSize(820, 560)
         self.resize(900, 620)
         self.setModal(False)
@@ -200,9 +268,9 @@ class UserGuideDialog(QDialog):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(1)
-        lbl_t = QLabel("Guía de Usuario · Crashing-RDP 2.5.7")
+        lbl_t = QLabel(f"Guía de Usuario · Crashing-RDP {APP_VERSION}")
         lbl_t.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {Colors.TEXT_PRIMARY};")
-        lbl_s = QLabel("Forma de uso, conexiones RDP, seguridad DPAPI, monitoreo y perks")
+        lbl_s = QLabel("Forma de uso, conexiones RDP, búsqueda de archivos, seguridad DPAPI, monitoreo y perks")
         lbl_s.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
         title_col.addWidget(lbl_t)
         title_col.addWidget(lbl_s)
@@ -254,7 +322,9 @@ class UserGuideDialog(QDialog):
 
         # Footer
         foot = QHBoxLayout()
-        lbl_ver = QLabel("Crashing-RDP Versión 2.5.7 · Portable · Sin telemetría · Cifrado DPAPI")
+        lbl_ver = QLabel(
+            f"Crashing-RDP Versión {APP_VERSION} · Última modificación: {APP_LAST_MODIFIED} · Portable · Cifrado DPAPI"
+        )
         lbl_ver.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_MUTED};")
         foot.addWidget(lbl_ver, 1)
 

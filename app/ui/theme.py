@@ -568,8 +568,15 @@ _SVG_PATHS: dict[str, str] = {
     "lambda": '<circle cx="12" cy="12" r="9.5"/><path d="M8.5 7.5h2.2l4.8 9.2h1.3M11.6 11.7L8.2 16.7"/>',
     "snowflake": '<line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="4.9" y2="19.1"/><polyline points="10 4 12 6 14 4"/><polyline points="10 20 12 18 14 20"/><polyline points="4 10 6 12 4 14"/><polyline points="20 10 18 12 20 14"/>',
     "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/>',
-    "zzz_off": '<path d="M6 7h6l-6 6h6"/><path d="M14 11h5l-5 5h5"/><line x1="3" y1="3" x2="21" y2="21" stroke-width="2.1"/>',
+    "zzz_off": (
+        '<path d="M3.5 14h5.5l-5.5 6h5.5" stroke-width="1.75"/>'
+        '<path d="M10 9.5h4.8l-4.8 5h4.8" stroke-width="1.65"/>'
+        '<path d="M15.8 5.2h4.2l-4.2 4.3h4.2" stroke-width="1.55"/>'
+        '<line x1="3" y1="21" x2="21" y2="3" stroke-width="2.1"/>'
+    ),
     "tag": '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
+    "info": '<circle cx="12" cy="12" r="9.5"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    "alert_excl": '<line x1="12" y1="3.5" x2="12" y2="14.5" stroke-width="3.2"/><circle cx="12" cy="19.5" r="1.8" fill="currentColor" stroke="none"/>',
     "dot": '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
     "dots": '<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>',
 }
@@ -681,10 +688,11 @@ def build_app_icon() -> QIcon:
 
 
 def save_themed_ico(dest_path) -> bool:
-    """Writes a valid multi-resolution Windows .ico (16/32/48/256px PNG frames) for the active theme."""
+    """Writes a standard multi-resolution Windows .ico (32-bit BMP DIBs 16..64 + 256 PNG)."""
     from pathlib import Path
     import struct
     from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage
 
     try:
         dest = Path(dest_path)
@@ -692,28 +700,68 @@ def save_themed_ico(dest_path) -> bool:
         svg = build_themed_logo_svg()
         renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
         frames: list[tuple[int, bytes]] = []
-        for sz in (16, 32, 48, 256):
-            pm = QPixmap(sz, sz)
-            pm.fill(Qt.GlobalColor.transparent)
-            p = QPainter(pm)
+
+        # Standard uncompressed 32-bit BGRA BMP DIB frames (16, 24, 32, 48, 64)
+        for sz in (16, 24, 32, 48, 64):
+            img = QImage(sz, sz, QImage.Format.Format_ARGB32)
+            img.fill(Qt.GlobalColor.transparent)
+            p = QPainter(img)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             renderer.render(p, QRectF(0, 0, sz, sz))
             p.end()
-            buf = QBuffer()
-            buf.open(QIODevice.OpenModeFlag.WriteOnly)
-            pm.save(buf, "PNG")
-            frames.append((sz, bytes(buf.data())))
 
-        # Standard ICO header (6 bytes) + 16-byte directory entry per image
+            xor_rows = bytearray()
+            and_stride = ((sz + 31) // 32) * 4
+            and_rows = bytearray()
+            raw_mv = img.constBits()
+            bpl = img.bytesPerLine()
+            for y in range(sz - 1, -1, -1):
+                row_start = y * bpl
+                row_bytes = bytes(raw_mv[row_start : row_start + sz * 4])
+                xor_rows.extend(row_bytes)
+                mask_row = bytearray(and_stride)
+                for x in range(sz):
+                    if row_bytes[x * 4 + 3] == 0:
+                        mask_row[x // 8] |= 0x80 >> (x & 7)
+                and_rows.extend(mask_row)
+
+            dib_hdr = struct.pack(
+                "<IiiHHIIIIII",
+                40,
+                sz,
+                sz * 2,
+                1,
+                32,
+                0,
+                len(xor_rows) + len(and_rows),
+                0,
+                0,
+                0,
+                0,
+            )
+            frames.append((sz, dib_hdr + bytes(xor_rows) + bytes(and_rows)))
+
+        # Vista+ 256x256 PNG frame
+        pm_256 = QPixmap(256, 256)
+        pm_256.fill(Qt.GlobalColor.transparent)
+        p256 = QPainter(pm_256)
+        p256.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer.render(p256, QRectF(0, 0, 256, 256))
+        p256.end()
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        pm_256.save(buf, "PNG")
+        frames.append((256, bytes(buf.data())))
+
         header = struct.pack("<HHH", 0, 1, len(frames))
         offset = 6 + 16 * len(frames)
         entries = bytearray()
         body = bytearray()
-        for sz, png_bytes in frames:
+        for sz, img_bytes in frames:
             dim = 0 if sz >= 256 else sz
-            entries.extend(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(png_bytes), offset))
-            body.extend(png_bytes)
-            offset += len(png_bytes)
+            entries.extend(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(img_bytes), offset))
+            body.extend(img_bytes)
+            offset += len(img_bytes)
 
         tmp = dest.with_suffix(".tmp")
         tmp.write_bytes(header + bytes(entries) + bytes(body))
@@ -1020,7 +1068,7 @@ QTabWidget#WorkspaceTabs > QTabBar::tab:selected {
 QWidget#AppRoot {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 #050B14, stop:0.55 #09172A, stop:1 #0B213A);
-    border: 1px solid rgba(125, 211, 252, 0.45);
+    border: 2px solid rgba(125, 211, 252, 0.72);
 }
 QWidget#ContentArea { background: transparent; }
 QWidget#TitleBar {
@@ -1541,6 +1589,3 @@ def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blu
     pal.setColor(QPalette.ColorRole.HighlightedText, _safe_qcolor(Colors.ON_ACCENT, "#FFFFFF"))
     app.setPalette(pal)
     app.setStyleSheet(build_stylesheet())
-
-
-APP_STYLESHEET = build_stylesheet()
