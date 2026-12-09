@@ -12,7 +12,9 @@ Crashing-RDP.exe
 
 # Python virtual environments & bytecode
 .venv/
+.venv*/
 venv/
+dist-server2012/
 __pycache__/
 *.py[cod]
 *.egg-info/

@@ -44,6 +44,7 @@ from app.ui.views.ping_view import PingView
 from app.ui.views.ports_view import PortsView
 from app.ui.views.status_board_view import StatusBoardView
 from app.ui.widgets.frost_snow_overlay import FrostSnowOverlay
+from app.ui.widgets.profile_dialog import ProfileTransferDialog
 from app.ui.widgets.rdp_tab import EmbeddedRdpTab
 from app.ui.widgets.server_dialog import ServerDialog
 from app.ui.widgets.sidebar import CollapsibleSidebar
@@ -102,6 +103,7 @@ class MainWindow(QMainWindow):
         self.titlebar.toggle_sidebar_clicked.connect(self._toggle_sidebar)
         self.titlebar.search_changed.connect(self._on_search_changed)
         self.titlebar.add_server_clicked.connect(self.open_add_server_dialog)
+        self.titlebar.profile_clicked.connect(self.open_profile_transfer)
         self.titlebar.guide_clicked.connect(self.open_user_guide)
         self.titlebar.theme_changed.connect(self._on_theme_changed)
         self.titlebar.accent_changed.connect(self._on_accent_changed)
@@ -570,6 +572,14 @@ class MainWindow(QMainWindow):
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
+
+    def open_profile_transfer(self) -> None:
+        dlg = ProfileTransferDialog(self.store, self.settings, self)
+        dlg.exec()
+        if dlg.imported_summary is not None:
+            self._apply_live_appearance()
+            self.alerts_view.reload_config()
+            self._sync_all_views()
 
     def _rename_server(self, server_id: str) -> None:
         conn = self.store.get(server_id)

@@ -428,6 +428,36 @@ class AlertsView(QWidget):
         self._update_schedule_hint()
         self.refresh_theme()
 
+    def reload_config(self) -> None:
+        """Reloads persisted AlertConfig (e.g. after profile import) into UI controls."""
+        self._cfg = load_alert_config(self._data_dir, allow_legacy_fallback=False)
+        self.cb_provider.setCurrentIndex(max(0, self.cb_provider.findData(self._cfg.provider)))
+        self.ed_phone.setText(self._cfg.phone)
+        self.ed_key.setText(self._cfg.api_key)
+        self.chk_cpu.setChecked(self._cfg.cpu_enabled)
+        self.sp_cpu.setValue(self._cfg.cpu_threshold)
+        self.chk_ram.setChecked(self._cfg.ram_enabled)
+        self.sp_ram.setValue(self._cfg.ram_threshold)
+        self.sp_dur.setValue(self._cfg.duration_sec)
+        self.cb_poll.setCurrentIndex(0 if self._cfg.poll_sec <= 1 else 1)
+        self.sp_cool.setValue(self._cfg.cooldown_sec)
+        self.chk_rec.setChecked(self._cfg.notify_recovery)
+        self.chk_sum_enabled.setChecked(self._cfg.summary_enabled)
+        send_set = set(self._cfg.summary_send_days)
+        for idx_d, cb in enumerate(self._send_day_checks):
+            cb.setChecked(idx_d in send_set)
+        try:
+            hh_s, mm_s = (self._cfg.summary_time or "09:00").split(":", 1)
+            self.te_sum_time.setTime(QTime(int(hh_s), int(mm_s)))
+        except Exception:
+            self.te_sum_time.setTime(QTime(9, 0))
+        self.cb_sum_window.setCurrentIndex(max(0, self.cb_sum_window.findData(self._cfg.summary_window)))
+        meas_set = set(self._cfg.summary_measure_days)
+        for idx_d, cb in enumerate(self._measure_day_checks):
+            cb.setChecked(idx_d in meas_set)
+        self._sync_provider_fields()
+        self._update_schedule_hint()
+
         self._sched_timer = QTimer(self)
         self._sched_timer.setInterval(20_000)
         self._sched_timer.timeout.connect(self._check_scheduled_summary)

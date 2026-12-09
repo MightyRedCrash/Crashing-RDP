@@ -580,6 +580,7 @@ _SVG_PATHS: dict[str, str] = {
     "alert_excl": '<line x1="12" y1="3.5" x2="12" y2="14.5" stroke-width="3.2"/><circle cx="12" cy="19.5" r="1.8" fill="currentColor" stroke="none"/>',
     "dot": '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
     "dots": '<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>',
+    "transfer": '<path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/>',
 }
 
 _ICON_CACHE: dict[tuple[str, str, int], QIcon] = {}

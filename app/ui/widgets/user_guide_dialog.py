@@ -246,6 +246,8 @@ En el servidor: Enable-PSRemoting -Force</pre>
   <li><b>Frost Throne renovado:</b> bordes y esquinas cristalinas congeladas en toda la ventana junto a nevada reactiva y nieve acumulada en todo el borde inferior.</li>
   <li><b>Comparador de puertos y respuesta ágil:</b> comparación simultánea de 2 o 3 servidores en Puertos con pestaña <b>Diferencias</b> y puertos de monitoreo (<code>135</code>, <code>5985</code>, <code>5986</code>) siempre remarcados; diseño <i>responsive</i> en toda la app y cambio de pestañas RDP sin bloqueos.</li>
   <li><b>Chequeo de Windows Update en Conexiones:</b> botón individual y lote superior con leyenda de consola por servidor más verificación automática al iniciar la app sin abrir sesiones RDP.</li>
+  <li><b>Exportar / Importar Perfil (<code>.crdp.txt</code>):</b> botón en la barra superior para generar o restaurar un archivo de texto cifrado con contraseña maestra (servidores, contraseñas, notas, diseño y Crashing-Alerts!) compatible entre Windows 10/11, Windows Server 2012/R2, Linux y macOS.</li>
+  <li><b>Edición Windows Server 2012 / Legacy:</b> compilación dedicada sobre Python 3.8 + Qt 5.15 para servidores Windows Server 2012 / 2012 R2 (donde Python 3.12 / Qt 6 no son compatibles).</li>
   <li><b>Purga interna y barra unificada:</b> limpieza de código legacy y simplificación del panel izquierdo bajo un único botón <b>Conexiones</b> (ícono de computadora y contador de sesiones activas).</li>
 </ul>
 """,

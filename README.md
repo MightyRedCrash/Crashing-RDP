@@ -6,7 +6,8 @@
 
 | Plataforma | Paquete | Enlace directo |
 | :--- | :--- | :--- |
-| **Windows (Portable .exe)** | `Crashing-RDP-2.5.7.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7.zip) |
+| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.5.7.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7.zip) |
+| **Windows Server 2012 / 2012 R2 (Legacy)** | `Crashing-RDP-2.5.7-WinServer2012.zip` | [Descargar Server 2012 / Legacy](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-WinServer2012.zip) |
 | **Linux (X11 / Wayland)** | `Crashing-RDP-2.5.7-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Linux.zip) |
 | **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.5.7-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Mac.zip) |
 
@@ -21,12 +22,13 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 - **Comparador de Puertos TCP y Ping en vivo**: escáner de puertos abiertos/cerrados con comparación simultánea entre 2 o 3 servidores, pestaña **Diferencias** y resaltado de puertos de monitoreo (`135`, `5985`, `5986`).
 - **Buscador de archivos remoto prioritario**: escaneo paralelo por sesión conectada, `Administrator`, `Users` y discos locales/externos con copia en ruta local (`C:\...`) o UNC (`\\host\C$\...`).
 - **Temas visuales**: **Default** (con acentos personalizables), **Valves** (Aperture / Black Mesa), **Retro**, **2007** (Aero / Dark OBC), **Vape VI** y **Frost Throne** (con animación de nieve y bordes congelados), además de sincronización de ícono dinámico en barra de tareas.
-- **Seguridad DPAPI**: las credenciales recordadas se cifran localmente con **Windows DPAPI** (`dpapi:`) y nunca se suben al repositorio (`data/` excluida en `.gitignore`).
+- **Seguridad DPAPI y Portabilidad de Perfil (`.crdp.txt`)**: las credenciales recordadas se cifran localmente con **Windows DPAPI** (`dpapi:`) y nunca se suben al repositorio (`data/` excluida en `.gitignore`). Desde el botón de intercambio en la barra superior podés exportar o importar toda tu configuración (servidores, contraseñas, notas, diseño y alertas) en un archivo `.crdp.txt` cifrado con contraseña maestra (`PBKDF2-SHA256 + HMAC`).
 
 ## Inicio rápido por plataforma
 
-### Windows (Portable)
-1. Descargar `Crashing-RDP-2.5.7.zip`. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
+### Windows 10 / 11 / Server 2016+ (y Windows Server 2012 / 2012 R2)
+1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.5.7.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
+2. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
 2. Descomprimir y, en cada PC Windows donde lo uses por primera vez, ejecutá una sola vez **`Instalar-Certificado-Crashing-Games.bat`** (incluido en el ZIP) para instalar el certificado público de firma de código de **Crashing Games** (`Crashing-Games-CodeSigning.cer`) y evitar el aviso de SmartScreen en tus equipos.
 3. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).
 

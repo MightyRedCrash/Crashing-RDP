@@ -30,6 +30,7 @@ class AntigravityTitleBar(QWidget):
     toggle_sidebar_clicked = Signal()
     search_changed = Signal(str)
     add_server_clicked = Signal()
+    profile_clicked = Signal()
     guide_clicked = Signal()
     theme_changed = Signal(str)   # "dark", "matrix", "scifi", "portal2", "older_brother", "vapewave"
     accent_changed = Signal(str)  # "blue", "green", "red", "yellow", "magenta"
@@ -74,6 +75,15 @@ class AntigravityTitleBar(QWidget):
         layout.addWidget(self.search_input, 1)
 
         layout.addStretch(1)
+
+        # Export / Import encrypted profile button
+        self.btn_profile = QPushButton()
+        self.btn_profile.setObjectName("IconBtn")
+        self.btn_profile.setFixedSize(28, 28)
+        self.btn_profile.setToolTip("Exportar / Importar perfil cifrado (.crdp.txt)")
+        self.btn_profile.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_profile.clicked.connect(self.profile_clicked.emit)
+        layout.addWidget(self.btn_profile)
 
         # Integrated User Guide button right next to Theme switcher
         self.btn_guide = QPushButton()
@@ -168,6 +178,7 @@ class AntigravityTitleBar(QWidget):
             f"QLineEdit:focus {{ border-color: {Colors.ACCENT}; }}"
         )
 
+        self.btn_profile.setIcon(svg_icon("transfer", Colors.ACCENT_BORDER, 15))
         self.btn_guide.setIcon(svg_icon("book", Colors.CYAN, 15))
 
         theme_meta = THEME_PRESETS.get(Colors.CURRENT_THEME, THEME_PRESETS["dark"])

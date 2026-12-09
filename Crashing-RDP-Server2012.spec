@@ -1,0 +1,108 @@
+# -*- mode: python ; coding: utf-8 -*-
+# Dedicated PyInstaller spec for Windows Server 2012 / 2012 R2 / Win 7 SP1-8.1 (Python 3.8 + PySide2)
+
+import os
+from PyInstaller.utils.hooks import collect_submodules
+
+hiddenimports = [
+    "pythoncom",
+    "pywintypes",
+    "win32com",
+    "win32com.client",
+    "win32com.propsys",
+    "win32com.propsys.propsys",
+    "win32com.propsys.pscon",
+    "win32com.shell",
+    "win32com.shell.shell",
+    "win32gui",
+    "win32con",
+    "win32crypt",
+    "psutil",
+    "sqlite3",
+    "shiboken2",
+    "PySide2.QtCore",
+    "PySide2.QtGui",
+    "PySide2.QtWidgets",
+    "PySide2.QtSvg",
+    "PySide2.QtXml",
+]
+
+excludes = [
+    "PySide6",
+    "PySide2.QtWebEngine",
+    "PySide2.QtWebEngineCore",
+    "PySide2.QtWebEngineWidgets",
+    "PySide2.QtWebChannel",
+    "PySide2.QtQuick",
+    "PySide2.QtQuickWidgets",
+    "PySide2.QtQml",
+    "PySide2.Qt3DCore",
+    "PySide2.Qt3DRender",
+    "PySide2.Qt3DInput",
+    "PySide2.Qt3DLogic",
+    "PySide2.Qt3DExtras",
+    "PySide2.QtMultimedia",
+    "PySide2.QtMultimediaWidgets",
+    "PySide2.QtCharts",
+    "PySide2.QtDataVisualization",
+    "PySide2.QtBluetooth",
+    "PySide2.QtNfc",
+    "PySide2.QtPositioning",
+    "PySide2.QtLocation",
+    "PySide2.QtSensors",
+    "PySide2.QtSerialPort",
+    "PySide2.QtSql",
+    "PySide2.QtTest",
+    "PySide2.QtDesigner",
+    "PySide2.QtHelp",
+    "PySide2.QtOpenGL",
+    "PySide2.QtAxContainer",
+    "tkinter",
+    "unittest",
+]
+
+a = Analysis(
+    ["main.py"],
+    pathex=["."],
+    binaries=[],
+    datas=[
+        ("app/native/RdpHost.exe", "app/native"),
+        ("app/assets/crashing_rdp.ico", "app/assets"),
+        ("app/assets/crashing_rdp.png", "app/assets"),
+        ("app/assets/crashing_rdp.svg", "app/assets"),
+    ],
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=excludes,
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    noarchive=False,
+    optimize=1,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name="Crashing-RDP",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon="app/assets/crashing_rdp.ico",
+    version="version_info.txt",
+)

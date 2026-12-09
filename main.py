@@ -5,8 +5,13 @@ from __future__ import annotations
 import ctypes
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from app.qt_compat import install_qt_compat
+
+USING_PYSIDE2 = install_qt_compat()
+
+from PySide6 import QtCore  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.core.settings import AppSettings
 from app.core.storage import ConnectionStore
@@ -28,9 +33,16 @@ def _set_windows_app_id() -> None:
 
 def main() -> int:
     _set_windows_app_id()
-    QApplication.setHighDpiScaleFactorRoundingPolicy(
-        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
-    )
+    if USING_PYSIDE2:
+        try:
+            QApplication.setAttribute(Qt.ApplicationAttribute.AA_EnableHighDpiScaling, True)
+            QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
+        except Exception:
+            pass
+    else:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
 
     app = QApplication(sys.argv)
     app.setApplicationName("Crashing-RDP")
