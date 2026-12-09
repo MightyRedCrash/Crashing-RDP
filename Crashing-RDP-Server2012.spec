@@ -2,7 +2,7 @@
 # Dedicated PyInstaller spec for Windows Server 2012 / 2012 R2 / Win 7 SP1-8.1 (Python 3.8 + PySide2)
 
 import os
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 hiddenimports = [
     "pythoncom",
@@ -25,6 +25,7 @@ hiddenimports = [
     "PySide2.QtWidgets",
     "PySide2.QtSvg",
     "PySide2.QtXml",
+    "certifi",
 ]
 
 excludes = [
@@ -70,6 +71,7 @@ a = Analysis(
         ("app/assets/crashing_rdp.ico", "app/assets"),
         ("app/assets/crashing_rdp.png", "app/assets"),
         ("app/assets/crashing_rdp.svg", "app/assets"),
+        *collect_data_files("certifi"),
     ],
     hiddenimports=hiddenimports,
     hookspath=[],

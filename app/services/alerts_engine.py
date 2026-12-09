@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -22,6 +23,30 @@ from PySide6.QtCore import QThread, Signal
 
 _IS_WINDOWS = sys.platform == "win32"
 _DPAPI_ENTROPY = b"Crashing-RDP::CredentialVault::v1"
+
+
+def _build_ssl_context() -> ssl.SSLContext:
+    """Builds a TLS context combining OS roots with bundled certifi CAs (fixes Server 2012)."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        ca_path = certifi.where()
+        if ca_path and Path(ca_path).is_file():
+            ctx.load_verify_locations(cafile=ca_path)
+    except Exception:
+        pass
+    return ctx
+
+
+def _open_url(req: urllib.request.Request, timeout: int = 12, context: Optional[ssl.SSLContext] = None):
+    if context is not None:
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=context)
+        except TypeError as exc:
+            if "context" not in str(exc):
+                raise
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 @dataclass
@@ -223,6 +248,7 @@ def send_whatsapp_message(
     """Dispatches a WhatsApp message via CallMeBot, Meta Cloud API, or custom JSON webhook."""
     prov = (cfg.provider or "callmebot").strip().lower()
     digits = _digits_only(cfg.phone)
+    ssl_ctx = _build_ssl_context()
 
     try:
         if prov == "callmebot":
@@ -240,7 +266,7 @@ def send_whatsapp_message(
             )
             url = f"https://api.callmebot.com/whatsapp.php?{qs}"
             req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Crashing-Alerts/1.0"})
-            with urllib.request.urlopen(req, timeout=12) as resp:
+            with _open_url(req, timeout=12, context=ssl_ctx) as resp:
                 code = getattr(resp, "status", 200)
                 raw_body = resp.read().decode("utf-8", errors="replace")
                 clean_body = _strip_html(raw_body)
@@ -272,7 +298,7 @@ def send_whatsapp_message(
                     "Authorization": f"Bearer {cfg.api_key.strip()}",
                 },
             )
-            with urllib.request.urlopen(req, timeout=12) as resp:
+            with _open_url(req, timeout=12, context=ssl_ctx) as resp:
                 code = getattr(resp, "status", 200)
                 return True, f"Enviado vía Meta Cloud API (HTTP {code})"
 
@@ -292,7 +318,7 @@ def send_whatsapp_message(
                 method="POST",
                 headers=headers,
             )
-            with urllib.request.urlopen(req, timeout=12) as resp:
+            with _open_url(req, timeout=12, context=ssl_ctx) as resp:
                 code = getattr(resp, "status", 200)
                 return True, f"Webhook OK (HTTP {code})"
 

@@ -1,5 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from PyInstaller.utils.hooks import collect_data_files
+
 hiddenimports = [
     "pythoncom",
     "pywintypes",
@@ -16,6 +18,7 @@ hiddenimports = [
     "sqlite3",
     "win32crypt",
     "PySide6.QtSvg",
+    "certifi",
 ]
 
 excludes = [
@@ -65,6 +68,7 @@ a = Analysis(
         ("app/assets/crashing_rdp.ico", "app/assets"),
         ("app/assets/crashing_rdp.png", "app/assets"),
         ("app/assets/crashing_rdp.svg", "app/assets"),
+        *collect_data_files("certifi"),
     ],
     hiddenimports=hiddenimports,
     hookspath=[],
