@@ -66,12 +66,56 @@ class ServerTarget:
 
 
 @dataclass
+class WhatsAppLine:
+    label: str = ""
+    provider: str = "callmebot"  # "callmebot" | "meta_cloud" | "webhook"
+    phone: str = ""
+    api_key: str = ""
+    meta_phone_id: str = ""
+    webhook_url: str = ""
+    enabled: bool = True
+
+
+def _normalize_line(raw: object, default_label: str = "") -> Optional[WhatsAppLine]:
+    if isinstance(raw, WhatsAppLine):
+        prov = (raw.provider or "callmebot").strip().lower()
+        if prov not in ("callmebot", "meta_cloud", "webhook"):
+            prov = "callmebot"
+        return WhatsAppLine(
+            label=(raw.label or default_label).strip(),
+            provider=prov,
+            phone=(raw.phone or "").strip(),
+            api_key=(raw.api_key or "").strip(),
+            meta_phone_id=(raw.meta_phone_id or "").strip(),
+            webhook_url=(raw.webhook_url or "").strip(),
+            enabled=bool(raw.enabled),
+        )
+    if isinstance(raw, dict):
+        prov = str(raw.get("provider", "callmebot") or "callmebot").strip().lower()
+        if prov not in ("callmebot", "meta_cloud", "webhook"):
+            prov = "callmebot"
+        raw_key = str(raw.get("api_key", "") or "")
+        dec_key = decrypt_dpapi_secret(raw_key) if raw_key.startswith(("dpapi:", "b64:")) else raw_key
+        return WhatsAppLine(
+            label=str(raw.get("label", default_label) or default_label).strip(),
+            provider=prov,
+            phone=str(raw.get("phone", "") or "").strip(),
+            api_key=dec_key,
+            meta_phone_id=str(raw.get("meta_phone_id", "") or "").strip(),
+            webhook_url=str(raw.get("webhook_url", "") or "").strip(),
+            enabled=bool(raw.get("enabled", True)),
+        )
+    return None
+
+
+@dataclass
 class AlertConfig:
     provider: str = "callmebot"  # "callmebot" | "meta_cloud" | "webhook"
     phone: str = ""
     api_key: str = ""
     meta_phone_id: str = ""
     webhook_url: str = ""
+    extra_lines: list[WhatsAppLine] = field(default_factory=list)
     cpu_enabled: bool = True
     cpu_threshold: int = 85
     ram_enabled: bool = True
@@ -89,6 +133,14 @@ class AlertConfig:
     summary_window: str = "weekend"
     summary_measure_days: list[int] = field(default_factory=lambda: [5, 6])
     summary_last_sent_slot: str = ""
+
+    def __post_init__(self) -> None:
+        normalized: list[WhatsAppLine] = []
+        for idx, item in enumerate(self.extra_lines or [], start=2):
+            ln = _normalize_line(item, default_label=f"Línea {idx}")
+            if ln is not None:
+                normalized.append(ln)
+        self.extra_lines = normalized
 
 
 def encrypt_dpapi_secret(plain: str) -> str:
@@ -177,12 +229,20 @@ def load_alert_config(base_dir: Path, allow_legacy_fallback: bool = True) -> Ale
         win_kind = str(raw.get("summary_window", "weekend") or "weekend").strip().lower()
         if win_kind not in ("weekend", "last_24h", "last_48h", "last_7d", "workweek", "custom_days"):
             win_kind = "weekend"
+        raw_extra = raw.get("extra_lines", [])
+        extra_lines: list[WhatsAppLine] = []
+        if isinstance(raw_extra, list):
+            for idx, item in enumerate(raw_extra, start=2):
+                ln = _normalize_line(item, default_label=f"Línea {idx}")
+                if ln is not None:
+                    extra_lines.append(ln)
         return AlertConfig(
             provider=prov,
             phone=str(raw.get("phone", "") or "").strip(),
             api_key=decrypt_dpapi_secret(str(raw.get("api_key", "") or "")),
             meta_phone_id=str(raw.get("meta_phone_id", "") or "").strip(),
             webhook_url=str(raw.get("webhook_url", "") or "").strip(),
+            extra_lines=extra_lines,
             cpu_enabled=bool(raw.get("cpu_enabled", True)),
             cpu_threshold=max(10, min(100, int(raw.get("cpu_threshold", 85)))),
             ram_enabled=bool(raw.get("ram_enabled", True)),
@@ -211,6 +271,12 @@ def save_alert_config(cfg: AlertConfig, base_dir: Path) -> bool:
         d.mkdir(parents=True, exist_ok=True)
         payload = asdict(cfg)
         payload["api_key"] = encrypt_dpapi_secret(cfg.api_key) if cfg.api_key else ""
+        enc_extras = []
+        for ln in cfg.extra_lines:
+            ld = asdict(ln)
+            ld["api_key"] = encrypt_dpapi_secret(ln.api_key) if ln.api_key else ""
+            enc_extras.append(ld)
+        payload["extra_lines"] = enc_extras
         tmp = d / "alerts_config.tmp"
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(d / "alerts_config.json")
@@ -240,27 +306,57 @@ def _strip_html(raw_text: str) -> str:
     return re.sub(r"\s+", " ", txt).strip()
 
 
-def send_whatsapp_message(
-    cfg: AlertConfig,
+def get_active_whatsapp_lines(cfg: AlertConfig) -> list[WhatsAppLine]:
+    """Returns primary WhatsApp line plus any enabled additional recipient lines."""
+    lines: list[WhatsAppLine] = [
+        WhatsAppLine(
+            label="Línea 1",
+            provider=cfg.provider,
+            phone=cfg.phone,
+            api_key=cfg.api_key,
+            meta_phone_id=cfg.meta_phone_id,
+            webhook_url=cfg.webhook_url,
+            enabled=True,
+        )
+    ]
+    for idx, ln in enumerate(cfg.extra_lines, start=2):
+        if not ln.enabled:
+            continue
+        if ln.phone.strip() or ln.webhook_url.strip():
+            lines.append(
+                WhatsAppLine(
+                    label=ln.label.strip() or f"Línea {idx}",
+                    provider=ln.provider,
+                    phone=ln.phone,
+                    api_key=ln.api_key,
+                    meta_phone_id=ln.meta_phone_id,
+                    webhook_url=ln.webhook_url,
+                    enabled=True,
+                )
+            )
+    return lines
+
+
+def _send_to_line(
+    line: WhatsAppLine,
     text: str,
+    ssl_ctx: ssl.SSLContext,
     payload_extra: Optional[dict] = None,
 ) -> tuple[bool, str]:
-    """Dispatches a WhatsApp message via CallMeBot, Meta Cloud API, or custom JSON webhook."""
-    prov = (cfg.provider or "callmebot").strip().lower()
-    digits = _digits_only(cfg.phone)
-    ssl_ctx = _build_ssl_context()
+    prov = (line.provider or "callmebot").strip().lower()
+    digits = _digits_only(line.phone)
 
     try:
         if prov == "callmebot":
             if not digits:
                 return False, "Falta el número de WhatsApp destino (ej: +54911...)."
-            if not cfg.api_key.strip():
+            if not line.api_key.strip():
                 return False, "Falta la API Key de CallMeBot."
             qs = urllib.parse.urlencode(
                 {
                     "phone": digits,
                     "text": text,
-                    "apikey": cfg.api_key.strip(),
+                    "apikey": line.api_key.strip(),
                 },
                 encoding="utf-8",
             )
@@ -278,11 +374,11 @@ def send_whatsapp_message(
         if prov == "meta_cloud":
             if not digits:
                 return False, "Falta el número de WhatsApp destino."
-            if not cfg.meta_phone_id.strip():
+            if not line.meta_phone_id.strip():
                 return False, "Falta el Phone Number ID de Meta."
-            if not cfg.api_key.strip():
+            if not line.api_key.strip():
                 return False, "Falta el Access Token (Bearer) de Meta."
-            url = f"https://graph.facebook.com/v21.0/{cfg.meta_phone_id.strip()}/messages"
+            url = f"https://graph.facebook.com/v21.0/{line.meta_phone_id.strip()}/messages"
             data = {
                 "messaging_product": "whatsapp",
                 "to": digits,
@@ -295,7 +391,7 @@ def send_whatsapp_message(
                 method="POST",
                 headers={
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {cfg.api_key.strip()}",
+                    "Authorization": f"Bearer {line.api_key.strip()}",
                 },
             )
             with _open_url(req, timeout=12, context=ssl_ctx) as resp:
@@ -303,15 +399,15 @@ def send_whatsapp_message(
                 return True, f"Enviado vía Meta Cloud API (HTTP {code})"
 
         if prov == "webhook":
-            url = cfg.webhook_url.strip()
+            url = line.webhook_url.strip()
             if not url.lower().startswith(("http://", "https://")):
                 return False, "Falta una URL válida (http:// o https://) para el Webhook."
-            data = {"phone": cfg.phone.strip(), "message": text}
+            data = {"phone": line.phone.strip(), "message": text}
             if payload_extra:
                 data.update(payload_extra)
             headers = {"Content-Type": "application/json", "User-Agent": "Crashing-Alerts/1.0"}
-            if cfg.api_key.strip():
-                headers["Authorization"] = f"Bearer {cfg.api_key.strip()}"
+            if line.api_key.strip():
+                headers["Authorization"] = f"Bearer {line.api_key.strip()}"
             req = urllib.request.Request(
                 url,
                 data=json.dumps(data).encode("utf-8"),
@@ -331,6 +427,34 @@ def send_whatsapp_message(
         return False, f"HTTP {exc.code}: {err_body}"
     except Exception as exc:
         return False, f"Error de envío: {exc}"
+
+
+def send_whatsapp_message(
+    cfg: AlertConfig,
+    text: str,
+    payload_extra: Optional[dict] = None,
+    single_line: Optional[WhatsAppLine] = None,
+) -> tuple[bool, str]:
+    """Dispatches WhatsApp message to configured recipient line(s) via CallMeBot, Meta Cloud, or Webhook."""
+    ssl_ctx = _build_ssl_context()
+    if single_line is not None:
+        return _send_to_line(single_line, text, ssl_ctx, payload_extra=payload_extra)
+
+    lines = get_active_whatsapp_lines(cfg)
+    if len(lines) == 1:
+        return _send_to_line(lines[0], text, ssl_ctx, payload_extra=payload_extra)
+
+    any_ok = False
+    details: list[str] = []
+    for idx, ln in enumerate(lines):
+        if idx > 0:
+            time.sleep(0.25)
+        ok, detail = _send_to_line(ln, text, ssl_ctx, payload_extra=payload_extra)
+        if ok:
+            any_ok = True
+        lbl = ln.label.strip() or f"Línea {idx + 1}"
+        details.append(f"[{lbl}] {detail}")
+    return any_ok, " | ".join(details)
 
 
 def _format_server_label(server_name: str, host: str) -> str:

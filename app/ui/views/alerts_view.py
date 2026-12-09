@@ -8,7 +8,7 @@ import time
 from typing import Optional
 import warnings
 
-from PySide6.QtCore import Qt, QThread, QTime, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -36,6 +36,7 @@ from app.services.alerts_engine import (
     AlertConfig,
     ServerAlertWorker,
     ServerTarget,
+    WhatsAppLine,
     load_alert_config,
     save_alert_config,
     send_whatsapp_message,
@@ -57,9 +58,10 @@ ALERT_EXCL_RED = "#FF1E2D"
 class _TestMessageWorker(QThread):
     finished_test = Signal(bool, str)
 
-    def __init__(self, cfg: AlertConfig, parent=None) -> None:
+    def __init__(self, cfg: AlertConfig, single_line: Optional[WhatsAppLine] = None, parent=None) -> None:
         super().__init__(parent)
         self.cfg = cfg
+        self.single_line = single_line
 
     def run(self) -> None:
         msg = (
@@ -67,8 +69,130 @@ class _TestMessageWorker(QThread):
             "Servidor de prueba sobrepasó y las tres alertas por arriba del 90%.\n"
             "Estado actual (prueba): Procesador/CPU 94.2% | Memoria RAM 92.8%"
         )
-        ok, detail = send_whatsapp_message(self.cfg, msg, payload_extra={"type": "test"})
+        ok, detail = send_whatsapp_message(
+            self.cfg,
+            msg,
+            payload_extra={"type": "test"},
+            single_line=self.single_line,
+        )
         self.finished_test.emit(ok, detail)
+
+
+class _ExtraLineRow(QFrame):
+    """Editable additional WhatsApp recipient row (e.g. boss or secondary on-call)."""
+
+    test_requested = Signal(object)
+    remove_requested = Signal(object)
+
+    def __init__(self, line: Optional[WhatsAppLine] = None, index_hint: int = 2, parent=None) -> None:
+        super().__init__(parent)
+        self._line = line or WhatsAppLine(label=f"Línea {index_hint}")
+        lay = WrapFlowLayout(self, margin=7, h_spacing=7, v_spacing=5)
+
+        self.chk_enabled = QCheckBox("Activa")
+        self.chk_enabled.setChecked(self._line.enabled)
+        lay.addWidget(self.chk_enabled)
+
+        self.ed_label = QLineEdit(self._line.label or f"Línea {index_hint}")
+        self.ed_label.setPlaceholderText("Ej: Jefe")
+        self.ed_label.setMinimumWidth(85)
+        self.ed_label.setMaximumWidth(125)
+        lay.addWidget(self.ed_label)
+
+        self.cb_provider = QComboBox()
+        self.cb_provider.addItem("CallMeBot", "callmebot")
+        self.cb_provider.addItem("Meta Cloud", "meta_cloud")
+        self.cb_provider.addItem("Webhook JSON", "webhook")
+        self.cb_provider.setCurrentIndex(max(0, self.cb_provider.findData(self._line.provider)))
+        self.cb_provider.currentIndexChanged.connect(self._sync_extra_field)
+        self.cb_provider.setMinimumWidth(115)
+        lay.addWidget(self.cb_provider)
+
+        self.ed_phone = QLineEdit(self._line.phone)
+        self.ed_phone.setPlaceholderText("+54911XXXXXXXX")
+        self.ed_phone.setMinimumWidth(115)
+        self.ed_phone.setMaximumWidth(165)
+        lay.addWidget(self.ed_phone)
+
+        self.lbl_secret = QLabel("API Key:")
+        lay.addWidget(self.lbl_secret)
+        self.ed_key = QLineEdit(self._line.api_key)
+        self.ed_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ed_key.setPlaceholderText("API Key / Token (DPAPI)")
+        self.ed_key.setMinimumWidth(125)
+        self.ed_key.setMaximumWidth(210)
+        lay.addWidget(self.ed_key)
+
+        self.btn_eye = QPushButton("Ver")
+        self.btn_eye.setCheckable(True)
+        self.btn_eye.setMinimumWidth(42)
+        self.btn_eye.setMaximumWidth(52)
+        self.btn_eye.toggled.connect(
+            lambda ch: self.ed_key.setEchoMode(QLineEdit.EchoMode.Normal if ch else QLineEdit.EchoMode.Password)
+        )
+        lay.addWidget(self.btn_eye)
+
+        self.lbl_extra = QLabel("Config:")
+        self.ed_extra = QLineEdit()
+        self.ed_extra.setMinimumWidth(150)
+        self.ed_extra.setMaximumWidth(260)
+        lay.addWidget(self.lbl_extra)
+        lay.addWidget(self.ed_extra)
+
+        self.btn_test_line = QPushButton("Probar")
+        self.btn_test_line.setMinimumWidth(68)
+        self.btn_test_line.clicked.connect(lambda: self.test_requested.emit(self))
+        lay.addWidget(self.btn_test_line)
+
+        self.btn_remove = QPushButton("Quitar")
+        self.btn_remove.setMinimumWidth(68)
+        self.btn_remove.clicked.connect(lambda: self.remove_requested.emit(self))
+        lay.addWidget(self.btn_remove)
+
+        self._sync_extra_field()
+        self.refresh_theme()
+
+    def _sync_extra_field(self) -> None:
+        prov = str(self.cb_provider.currentData() or "callmebot")
+        if prov == "callmebot":
+            self.lbl_secret.setText("API Key:")
+            self.ed_key.setPlaceholderText("CallMeBot API Key (DPAPI)")
+            self.lbl_extra.setVisible(False)
+            self.ed_extra.setVisible(False)
+        elif prov == "meta_cloud":
+            self.lbl_secret.setText("Token:")
+            self.ed_key.setPlaceholderText("Meta Cloud Bearer Token")
+            self.lbl_extra.setText("Phone ID:")
+            self.ed_extra.setText(self._line.meta_phone_id)
+            self.ed_extra.setPlaceholderText("123456789012345")
+            self.lbl_extra.setVisible(True)
+            self.ed_extra.setVisible(True)
+        else:
+            self.lbl_secret.setText("Bearer:")
+            self.ed_key.setPlaceholderText("Token opcional")
+            self.lbl_extra.setText("Webhook:")
+            self.ed_extra.setText(self._line.webhook_url)
+            self.ed_extra.setPlaceholderText("https://tu-servidor/webhook")
+            self.lbl_extra.setVisible(True)
+            self.ed_extra.setVisible(True)
+
+    def to_line(self) -> WhatsAppLine:
+        prov = str(self.cb_provider.currentData() or "callmebot")
+        return WhatsAppLine(
+            label=self.ed_label.text().strip() or "Línea adicional",
+            provider=prov,
+            phone=self.ed_phone.text().strip(),
+            api_key=self.ed_key.text().strip(),
+            meta_phone_id=self.ed_extra.text().strip() if prov == "meta_cloud" else self._line.meta_phone_id,
+            webhook_url=self.ed_extra.text().strip() if prov == "webhook" else self._line.webhook_url,
+            enabled=self.chk_enabled.isChecked(),
+        )
+
+    def refresh_theme(self) -> None:
+        self.setStyleSheet(
+            f"_ExtraLineRow {{ background-color: {Colors.BG_ELEVATED}; "
+            f"border: 1px solid {Colors.BORDER_SUBTLE}; border-radius: 6px; }}"
+        )
 
 
 class _SummarySendWorker(QThread):
@@ -249,6 +373,31 @@ class AlertsView(QWidget):
         self.lbl_tip.setWordWrap(True)
         wrow2.addWidget(self.lbl_tip)
         wl.addLayout(wrow2)
+
+        # Additional WhatsApp lines section (stacked rows below primary line)
+        self._lines_divider = QFrame()
+        self._lines_divider.setFixedHeight(1)
+        wl.addWidget(self._lines_divider)
+
+        extra_hdr = WrapFlowLayout(None, margin=0, h_spacing=8, v_spacing=4)
+        self.lbl_extra_lines = QLabel("Líneas adicionales de aviso (ej. Jefe, Guardia):")
+        extra_hdr.addWidget(self.lbl_extra_lines)
+        self.btn_add_line = QPushButton("+ Agregar línea")
+        self.btn_add_line.setMinimumWidth(120)
+        self.btn_add_line.setFixedHeight(26)
+        self.btn_add_line.clicked.connect(lambda: self._add_extra_line_row(None))
+        extra_hdr.addWidget(self.btn_add_line)
+        wl.addLayout(extra_hdr)
+
+        self._extra_lines_host = QWidget()
+        self._extra_lines_host.setStyleSheet("background: transparent;")
+        self._extra_lines_layout = QVBoxLayout(self._extra_lines_host)
+        self._extra_lines_layout.setContentsMargins(0, 0, 0, 0)
+        self._extra_lines_layout.setSpacing(6)
+        self._extra_line_rows: list[_ExtraLineRow] = []
+        wl.addWidget(self._extra_lines_host)
+        self._set_extra_lines(self._cfg.extra_lines)
+
         root.addWidget(wa_card)
 
         # --- Card 2: Spike Rules Strip ---
@@ -455,8 +604,57 @@ class AlertsView(QWidget):
         meas_set = set(self._cfg.summary_measure_days)
         for idx_d, cb in enumerate(self._measure_day_checks):
             cb.setChecked(idx_d in meas_set)
+        self._set_extra_lines(self._cfg.extra_lines)
         self._sync_provider_fields()
         self._update_schedule_hint()
+
+    def _set_extra_lines(self, lines: list[WhatsAppLine]) -> None:
+        while self._extra_lines_layout.count() > 0:
+            item = self._extra_lines_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        self._extra_line_rows.clear()
+        for ln in lines:
+            self._add_extra_line_row(ln)
+        if lines:
+            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
+
+    def _add_extra_line_row(self, line: Optional[WhatsAppLine]) -> None:
+        idx_hint = len(self._extra_line_rows) + 2
+        row = _ExtraLineRow(line=line, index_hint=idx_hint, parent=self._extra_lines_host)
+        row.test_requested.connect(self._on_test_single_line)
+        row.remove_requested.connect(self._on_remove_extra_line)
+        self._extra_lines_layout.addWidget(row)
+        self._extra_line_rows.append(row)
+
+    def _on_remove_extra_line(self, row: object) -> None:
+        if isinstance(row, _ExtraLineRow) and row in self._extra_line_rows:
+            self._extra_line_rows.remove(row)
+            self._extra_lines_layout.removeWidget(row)
+            row.hide()
+            row.setParent(None)
+            row.deleteLater()
+            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
+
+    def _on_test_single_line(self, row: object) -> None:
+        if not isinstance(row, _ExtraLineRow):
+            return
+        if self._test_worker is not None and self._test_worker.isRunning():
+            return
+        self._cfg = self._build_config_from_ui()
+        save_alert_config(self._cfg, self._data_dir)
+        ln = row.to_line()
+        self.btn_test.setEnabled(False)
+        row.btn_test_line.setEnabled(False)
+        lbl = ln.label.strip() or "Línea adicional"
+        self._append_log(f"Enviando mensaje de prueba a WhatsApp ({lbl})...")
+        tw = _TestMessageWorker(self._cfg, single_line=ln, parent=self)
+        self._test_worker = tw
+        tw.finished_test.connect(self._on_test_done)
+        tw.start()
 
         self._sched_timer = QTimer(self)
         self._sched_timer.setInterval(20_000)
@@ -505,6 +703,10 @@ class AlertsView(QWidget):
         self.log_box.setStyleSheet(
             f"font-family: Consolas, 'Cascadia Mono', monospace; font-size: 11.5px; color: {Colors.TEXT_PRIMARY};"
         )
+        self._lines_divider.setStyleSheet(f"background-color: {Colors.BORDER_SUBTLE};")
+        self.lbl_extra_lines.setStyleSheet(f"font-size: 11.5px; font-weight: 600; color: {Colors.TEXT_SECONDARY};")
+        for row in self._extra_line_rows:
+            row.refresh_theme()
         self._style_state_badge(len(self._workers))
 
     def _sync_provider_fields(self) -> None:
@@ -623,6 +825,7 @@ class AlertsView(QWidget):
             api_key=self.ed_key.text().strip(),
             meta_phone_id=meta_id,
             webhook_url=wh_url,
+            extra_lines=[row.to_line() for row in self._extra_line_rows],
             cpu_enabled=self.chk_cpu.isChecked(),
             cpu_threshold=self.sp_cpu.value(),
             ram_enabled=self.chk_ram.isChecked(),
@@ -668,6 +871,8 @@ class AlertsView(QWidget):
     def _on_test_done(self, ok: bool, detail: str) -> None:
         self.btn_test.setEnabled(True)
         self.btn_test.setText("Enviar prueba a WhatsApp")
+        for row in self._extra_line_rows:
+            row.btn_test_line.setEnabled(True)
         self._append_log(f"{'PRUEBA OK' if ok else 'PRUEBA FALLO'}: {detail}")
 
     def _start_summary_dispatch(self, slot_key: str = "") -> None:
