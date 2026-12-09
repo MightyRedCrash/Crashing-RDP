@@ -1,6 +1,6 @@
 # Crashing-RDP Versión 2.5.7
 
-Aplicación de escritorio multiplataforma (**Windows** portable + paquetes nativos para **Linux** y **macOS**) desarrollada en **Python + PySide6** con soporte RDP multipestaña, monitoreo en tiempo real, alertas por WhatsApp y herramientas de administración para servidores Windows.
+**Desarrollado por Crashing Games** · Aplicación de escritorio multiplataforma (**Windows** portable + paquetes nativos para **Linux** y **macOS**) desarrollada en **Python + PySide6** con soporte RDP multipestaña, monitoreo en tiempo real, alertas por WhatsApp y herramientas de administración para servidores Windows.
 
 ## Descargas (v2.5.7)
 
@@ -26,8 +26,11 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 ## Inicio rápido por plataforma
 
 ### Windows (Portable)
-1. Descargar y descomprimir `Crashing-RDP-2.5.7.zip`.
-2. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).
+1. Descargar `Crashing-RDP-2.5.7.zip`. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
+2. Descomprimir y, en cada PC Windows donde lo uses por primera vez, ejecutá una sola vez **`Instalar-Certificado-Crashing-Games.bat`** (incluido en el ZIP) para instalar el certificado público de firma de código de **Crashing Games** (`Crashing-Games-CodeSigning.cer`) y evitar el aviso de SmartScreen en tus equipos.
+3. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).
+
+> Tanto `Crashing-RDP.exe` como `RdpHost.exe` están firmados digitalmente por **Crashing Games** con firma Authenticode SHA-256.
 
 ### Linux
 ```bash

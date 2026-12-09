@@ -97,4 +97,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon="app/assets/crashing_rdp.ico",
+    version="version_info.txt",
 )

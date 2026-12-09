@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Compilando Crashing-RDP.exe (Version 2.5) portable...
+echo Compilando Crashing-RDP.exe (Version 2.5.7 - Crashing Games) portable...
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean "Crashing-RDP.spec"
 ) else if exist "..\Crashing-RDP Versión 2.0\.venv\Scripts\python.exe" (
@@ -10,6 +10,7 @@ if exist ".venv\Scripts\python.exe" (
 )
 echo.
 if exist "dist\Crashing-RDP.exe" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -like 'CN=Crashing Games*' } | Sort-Object NotAfter -Descending | Select-Object -First 1; if ($c) { Set-AuthenticodeSignature -FilePath 'dist\Crashing-RDP.exe' -Certificate $c -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null; Write-Host 'Firmado digitalmente con certificado Crashing Games.' } else { Write-Host 'Aviso: No se encontro certificado Crashing Games en CurrentUser\My; ejecutable sin firma.' }"
     echo OK: dist\Crashing-RDP.exe listo!
 ) else (
     echo ERROR al compilar.

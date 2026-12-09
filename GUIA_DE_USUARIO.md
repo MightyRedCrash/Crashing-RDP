@@ -118,6 +118,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 
 ## 10. Info
 - **Aplicación**: Crashing-RDP
+- **Desarrollado por**: Crashing Games
 - **Versión**: `2.5.7`
 - **Última fecha de modificación**: `09/12/2026`
 - **Novedades de interfaz**: integración completa de **Crashing-Alerts!** dentro de `HERRAMIENTAS` (ícono `!` rojo), chequeo automático y manual de **Windows Update** en tarjetas de Conexiones con leyenda de consola, comparador multi-servidor de puertos con pestaña **Diferencias** y puertos `135/5985/5986` remarcados, interfaz *responsive* con envoltura automática de botones, cambio ágil de pestañas RDP sin bloqueos, bordes congelados + nieve acumulada en **Frost Throne**, e ícono antidormir de 3 Z tachado inverso (`Zzz`).

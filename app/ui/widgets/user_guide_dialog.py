@@ -230,6 +230,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 <h2>Información de la versión</h2>
 <ul>
   <li><b>Aplicación:</b> Crashing-RDP</li>
+  <li><b>Desarrollado por:</b> Crashing Games</li>
   <li><b>Versión actual:</b> <code>{APP_VERSION}</code></li>
   <li><b>Última fecha de modificación:</b> <code>{APP_LAST_MODIFIED}</code></li>
   <li><b>Arquitectura:</b> Portable para Windows · PySide6 + motor nativo <code>RdpHost.exe</code> + Cifrado Windows DPAPI</li>
@@ -330,7 +331,7 @@ class UserGuideDialog(QDialog):
         # Footer
         foot = QHBoxLayout()
         lbl_ver = QLabel(
-            f"Crashing-RDP Versión {APP_VERSION} · Última modificación: {APP_LAST_MODIFIED} · Portable · Cifrado DPAPI"
+            f"Crashing-RDP Versión {APP_VERSION} · Desarrollado por Crashing Games · Última modificación: {APP_LAST_MODIFIED} · Portable · Cifrado DPAPI"
         )
         lbl_ver.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_MUTED};")
         foot.addWidget(lbl_ver, 1)
