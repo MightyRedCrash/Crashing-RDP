@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.models import ServerConnection
+from app.services.update_checker import UpdateCheckResult
 from app.ui.theme import Colors, svg_icon
 
 
@@ -177,6 +178,7 @@ class ServerCard(QFrame):
     ports_requested = Signal(str)
     monitor_requested = Signal(str)
     search_requested = Signal(str)
+    check_updates_requested = Signal(str)
     favorite_toggled = Signal(str)
     pin_monitor_toggled = Signal(str)
     rename_requested = Signal(str)
@@ -191,7 +193,7 @@ class ServerCard(QFrame):
         self.conn = conn
         self.setMinimumWidth(260)
         self.setMaximumWidth(350)
-        self.setFixedHeight(232)
+        self.setFixedHeight(262)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 10)
@@ -338,7 +340,28 @@ class ServerCard(QFrame):
             btn.clicked.connect(lambda _=False, s=sig: self._emit_with_select(s))
             actions.addWidget(btn)
 
+        self.btn_win_update = QPushButton()
+        self.btn_win_update.setObjectName("IconBtn")
+        self.btn_win_update.setFixedSize(28, 28)
+        self.btn_win_update.setIcon(svg_icon("win_update", Colors.TEXT_MUTED, 14))
+        self.btn_win_update.setToolTip("Chequear Windows Update")
+        self.btn_win_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_win_update.clicked.connect(lambda: self._emit_with_select(self.check_updates_requested))
+        actions.addWidget(self.btn_win_update)
+
         body.addLayout(actions)
+        body.addSpacing(5)
+
+        self.lbl_update_console = QLabel("> Windows Update: pendiente de chequeo")
+        self.lbl_update_console.setObjectName("Mono")
+        self.lbl_update_console.setToolTip("Estado de Windows Update sin abrir sesión RDP")
+        self.lbl_update_console.setFixedHeight(22)
+        self.lbl_update_console.setStyleSheet(
+            "background-color: rgba(8, 12, 20, 0.72); color: #94A3B8; "
+            "border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 5px; "
+            "padding: 2px 7px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10.5px;"
+        )
+        body.addWidget(self.lbl_update_console)
         root.addLayout(body)
 
     def _emit_with_select(self, sig) -> None:
@@ -372,6 +395,28 @@ class ServerCard(QFrame):
                 "padding: 3px 9px; font-size: 11px; font-weight: 600;"
             )
 
+    def set_update_status(self, result: UpdateCheckResult) -> None:
+        self.lbl_update_console.setText(result.summary)
+        self.lbl_update_console.setToolTip(result.detail or result.summary)
+        st = result.status
+        if st == "up_to_date":
+            fg, brd, ico_col = "#4ADE80", "rgba(34, 197, 94, 0.35)", Colors.SUCCESS
+        elif st == "pending":
+            fg, brd, ico_col = "#FBBF24", "rgba(245, 158, 11, 0.45)", Colors.WARNING
+        elif st == "reboot":
+            fg, brd, ico_col = "#FB923C", "rgba(249, 115, 22, 0.45)", "#FB923C"
+        elif st == "checking":
+            fg, brd, ico_col = "#60A5FA", "rgba(59, 130, 246, 0.40)", Colors.CYAN
+        else:
+            fg, brd, ico_col = "#94A3B8", "rgba(148, 163, 184, 0.22)", Colors.TEXT_MUTED
+
+        self.lbl_update_console.setStyleSheet(
+            f"background-color: rgba(8, 12, 20, 0.78); color: {fg}; "
+            f"border: 1px solid {brd}; border-radius: 5px; "
+            f"padding: 2px 7px; font-family: Consolas, 'Cascadia Mono', monospace; font-size: 10.5px;"
+        )
+        self.btn_win_update.setIcon(svg_icon("win_update", ico_col, 14))
+
     def reload_thumbnail(self, thumb_path: Optional[Path]) -> None:
         self.thumb.reload_thumbnail(thumb_path)
 
@@ -387,6 +432,7 @@ class ServerCard(QFrame):
         menu.addAction(svg_icon("shield", Colors.SUCCESS, 15), "Escaneo de Puertos", lambda: self.ports_requested.emit(self.conn.id))
         menu.addAction(svg_icon("cpu", Colors.WARNING, 15), "Monitor CPU / RAM / Disco", lambda: self.monitor_requested.emit(self.conn.id))
         menu.addAction(svg_icon("search", Colors.ACCENT, 15), "Buscar archivos (C:\\ / C$)", lambda: self.search_requested.emit(self.conn.id))
+        menu.addAction(svg_icon("win_update", Colors.CYAN, 15), "Chequear Windows Update", lambda: self.check_updates_requested.emit(self.conn.id))
         menu.addSeparator()
         fav_label = "Quitar de favoritos" if self.conn.is_favorite else "Agregar a favoritos"
         menu.addAction(svg_icon("star", Colors.WARNING, 15), fav_label, lambda: self.favorite_toggled.emit(self.conn.id))

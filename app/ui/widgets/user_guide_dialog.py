@@ -65,6 +65,12 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
   <li><b>Reconectar:</b> reinicia la sesión al instante (el cierre anterior ocurre en segundo plano sin congelar la app).</li>
   <li><b>Menú ⋮:</b> Ping, Puertos, Monitor, Menú Inicio remoto, Ajustar resolución, Pantalla completa, Renombrar alias, Cambiar credenciales, Abrir en <code>mstsc.exe</code> externo y Desconectar.</li>
 </ul>
+
+<h3>Chequeo de Windows Update desde Conexiones</h3>
+<ul>
+  <li>Cada tarjeta de servidor incluye a la derecha un botón de actualización (<i>tooltip</i>: <b>Chequear Windows Update</b>) y una leyenda estilo consola debajo indicando si <b>tiene actualizaciones pendientes</b>, <b>requiere reinicio</b> o está al día, sin abrir sesión RDP.</li>
+  <li>Al iniciar Crashing-RDP se realiza un chequeo automático de todas las conexiones disponibles, y en la parte superior disponés del botón <b>Chequear Updates</b> para volver a consultar todas las tarjetas visibles en pantalla.</li>
+</ul>
 """,
     ),
     (
@@ -238,6 +244,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
   <li><b>Crashing-Alerts! integrado en HERRAMIENTAS:</b> acceso directo desde la barra izquierda con ícono de signo de admiración <code>!</code> rojo, alertas por WhatsApp con porcentaje real medido y programación de resúmenes (como los lunes con promedios de CPU/RAM del fin de semana).</li>
   <li><b>Frost Throne renovado:</b> bordes y esquinas cristalinas congeladas en toda la ventana junto a nevada reactiva y nieve acumulada en todo el borde inferior.</li>
   <li><b>Comparador de puertos y respuesta ágil:</b> comparación simultánea de 2 o 3 servidores en Puertos con pestaña <b>Diferencias</b> y puertos de monitoreo (<code>135</code>, <code>5985</code>, <code>5986</code>) siempre remarcados; diseño <i>responsive</i> en toda la app y cambio de pestañas RDP sin bloqueos.</li>
+  <li><b>Chequeo de Windows Update en Conexiones:</b> botón individual y lote superior con leyenda de consola por servidor más verificación automática al iniciar la app sin abrir sesiones RDP.</li>
   <li><b>Purga interna y barra unificada:</b> limpieza de código legacy y simplificación del panel izquierdo bajo un único botón <b>Conexiones</b> (ícono de computadora y contador de sesiones activas).</li>
 </ul>
 """,

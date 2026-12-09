@@ -20,7 +20,9 @@ from app.core.models import ServerConnection
 from app.core.storage import ConnectionStore
 from app.core.thread_utils import retire_worker
 from app.services.ping_service import BatchStatusPingWorker
+from app.services.update_checker import BatchWindowsUpdateWorker, UpdateCheckResult
 from app.ui.theme import Colors, svg_icon
+from app.ui.widgets.flow_layout import WrapFlowLayout
 from app.ui.widgets.server_card import ServerCard
 
 
@@ -49,16 +51,18 @@ class DashboardView(QWidget):
         self._group_filter = "Todos"
         self._search_text = ""
         self._cards: dict[str, ServerCard] = {}
+        self._filtered_conns: list[ServerConnection] = []
         self._status_cache: dict[str, tuple[bool, Optional[float]]] = {}
+        self._update_cache: dict[str, UpdateCheckResult] = {}
         self._ping_worker: Optional[BatchStatusPingWorker] = None
+        self._update_worker: Optional[BatchWindowsUpdateWorker] = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 10)
         root.setSpacing(10)
 
-        # Single compact header row (title + filter pills + subtle refresh icon)
-        header_row = QHBoxLayout()
-        header_row.setSpacing(10)
+        # Responsive header row (title + filter pills + batch check buttons)
+        header_row = WrapFlowLayout(None, margin=0, h_spacing=8, v_spacing=6)
 
         self.lbl_title = QLabel("Conexiones")
         self.lbl_title.setStyleSheet(
@@ -66,9 +70,18 @@ class DashboardView(QWidget):
         )
         header_row.addWidget(self.lbl_title)
 
-        self.filter_bar = QHBoxLayout()
-        self.filter_bar.setSpacing(6)
-        header_row.addLayout(self.filter_bar, 1)
+        self.filter_host = QWidget()
+        self.filter_bar = WrapFlowLayout(self.filter_host, margin=0, h_spacing=6, v_spacing=4)
+        header_row.addWidget(self.filter_host)
+
+        self.btn_check_updates_all = QPushButton(" Chequear Updates")
+        self.btn_check_updates_all.setObjectName("PillBtn")
+        self.btn_check_updates_all.setFixedHeight(28)
+        self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
+        self.btn_check_updates_all.setToolTip("Chequear Windows Update en todas las conexiones visibles en pantalla")
+        self.btn_check_updates_all.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_check_updates_all.clicked.connect(self.check_visible_updates)
+        header_row.addWidget(self.btn_check_updates_all)
 
         self.btn_ping_all = QPushButton()
         self.btn_ping_all.setObjectName("IconBtn")
@@ -102,6 +115,7 @@ class DashboardView(QWidget):
             f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};"
         )
         self.btn_ping_all.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 15))
+        self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
         self.refresh()
 
     def set_favorites_only(self, fav_only: bool) -> None:
@@ -138,8 +152,6 @@ class DashboardView(QWidget):
             btn.clicked.connect(lambda _=False, grp=g: self._set_group_filter(grp))
             self.filter_bar.addWidget(btn)
 
-        self.filter_bar.addStretch(1)
-
         total = len(all_conns)
         favs = sum(1 for c in all_conns if c.is_favorite)
         stats = QLabel(f"{total} servidores · {favs} favoritos")
@@ -164,6 +176,7 @@ class DashboardView(QWidget):
 
         # Favorites first, then most recently connected, then name
         filtered.sort(key=lambda c: (not c.is_favorite, not bool(c.last_connected), c.name.lower()))
+        self._filtered_conns = list(filtered)
 
         while self.grid_layout.count() > 0:
             item = self.grid_layout.takeAt(0)
@@ -187,6 +200,7 @@ class DashboardView(QWidget):
             card.ports_requested.connect(self.ports_requested.emit)
             card.monitor_requested.connect(self.monitor_requested.emit)
             card.search_requested.connect(self.search_requested.emit)
+            card.check_updates_requested.connect(self.check_single_update)
             card.favorite_toggled.connect(self.favorite_toggled.emit)
             card.pin_monitor_toggled.connect(self.pin_monitor_toggled.emit)
             card.rename_requested.connect(self.rename_requested.emit)
@@ -198,6 +212,8 @@ class DashboardView(QWidget):
             if conn.id in self._status_cache:
                 online, lat = self._status_cache[conn.id]
                 card.set_online_status(online, lat)
+            if conn.id in self._update_cache:
+                card.set_update_status(self._update_cache[conn.id])
 
             row, col = divmod(idx, cols)
             self.grid_layout.addWidget(card, row, col)
@@ -275,11 +291,63 @@ class DashboardView(QWidget):
     def _on_batch_finished(self) -> None:
         self.btn_ping_all.setEnabled(True)
 
+    def check_all_updates(self) -> None:
+        conns = [c for c in self.store.all() if (c.host or "").strip()]
+        self._start_update_batch(conns)
+
+    def check_visible_updates(self) -> None:
+        conns = [c for c in (self._filtered_conns or self.store.all()) if (c.host or "").strip()]
+        self._start_update_batch(conns)
+
+    def check_single_update(self, server_id: str) -> None:
+        conn = self.store.get(server_id)
+        if conn and (conn.host or "").strip():
+            self._start_update_batch([conn])
+
+    def _start_update_batch(self, conns: list[ServerConnection]) -> None:
+        if not conns:
+            return
+        if self._update_worker is not None:
+            retire_worker(self._update_worker, self._update_worker.update_result, self._update_worker.batch_finished)
+            self._update_worker = None
+
+        for c in conns:
+            pending_res = UpdateCheckResult(
+                server_id=c.id,
+                status="checking",
+                summary="> Windows Update: consultando...",
+                detail=f"Consultando Windows Update en {c.host}...",
+            )
+            self._update_cache[c.id] = pending_res
+            card = self._cards.get(c.id)
+            if card:
+                card.set_update_status(pending_res)
+
+        self.btn_check_updates_all.setEnabled(False)
+        wk = BatchWindowsUpdateWorker(conns, max_workers=4, parent=self)
+        self._update_worker = wk
+        wk.update_result.connect(self._on_update_result)
+        wk.batch_finished.connect(self._on_update_batch_finished)
+        wk.start()
+
+    def _on_update_result(self, server_id: str, res: UpdateCheckResult) -> None:
+        self._update_cache[server_id] = res
+        card = self._cards.get(server_id)
+        if card:
+            card.set_update_status(res)
+
+    def _on_update_batch_finished(self) -> None:
+        self.btn_check_updates_all.setEnabled(True)
+
     def stop_status_checks(self) -> None:
         if self._ping_worker is not None:
             retire_worker(self._ping_worker, self._ping_worker.status_ready)
             self._ping_worker = None
+        if self._update_worker is not None:
+            retire_worker(self._update_worker, self._update_worker.update_result, self._update_worker.batch_finished)
+            self._update_worker = None
         self.btn_ping_all.setEnabled(True)
+        self.btn_check_updates_all.setEnabled(True)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

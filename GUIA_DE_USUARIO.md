@@ -35,6 +35,10 @@ Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `
 5. **Reconectar**: reinicia la sesión al instante sin bloquear la interfaz.
 6. **Menú `⋮`**: Ping, Puertos, Monitor, Menú Inicio remoto, Ajustar resolución, Pantalla completa, Renombrar alias, Cambiar credenciales, Abrir en `mstsc.exe` externo y Desconectar.
 
+### Chequeo de Windows Update en Conexiones (sin abrir RDP)
+- Cada tarjeta de servidor tiene un botón a la derecha (*Chequear Windows Update*) y una leyenda tipo consola debajo que informa si **tiene actualizaciones pendientes**, **requiere reinicio** o está al día (vía WMI `StdRegProv` + WinRM WUA offline).
+- Al iniciar **Crashing-RDP** ejecuta automáticamente el chequeo de todas las conexiones guardadas, y cuenta con el botón superior **Chequear Updates** para consultar todas las tarjetas visibles en pantalla.
+
 ---
 
 ## 3. Bloc de notas compartido e historial de portapapeles
@@ -116,5 +120,5 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 - **Aplicación**: Crashing-RDP
 - **Versión**: `2.5.7`
 - **Última fecha de modificación**: `09/12/2026`
-- **Novedades de interfaz**: integración completa de **Crashing-Alerts!** dentro de `HERRAMIENTAS` (ícono `!` rojo), comparador multi-servidor de puertos con pestaña **Diferencias** y puertos `135/5985/5986` remarcados, interfaz *responsive* con envoltura automática de botones, cambio ágil de pestañas RDP sin bloqueos, bordes congelados + nieve acumulada en **Frost Throne**, e ícono antidormir de 3 Z tachado inverso (`Zzz`).
+- **Novedades de interfaz**: integración completa de **Crashing-Alerts!** dentro de `HERRAMIENTAS` (ícono `!` rojo), chequeo automático y manual de **Windows Update** en tarjetas de Conexiones con leyenda de consola, comparador multi-servidor de puertos con pestaña **Diferencias** y puertos `135/5985/5986` remarcados, interfaz *responsive* con envoltura automática de botones, cambio ágil de pestañas RDP sin bloqueos, bordes congelados + nieve acumulada en **Frost Throne**, e ícono antidormir de 3 Z tachado inverso (`Zzz`).
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

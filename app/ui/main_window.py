@@ -208,7 +208,15 @@ class MainWindow(QMainWindow):
         self._sync_window_translucency()
         self._sync_frost_overlay()
 
-        QTimer.singleShot(450, self.dashboard_view.check_all_statuses)
+        self._startup_ping_timer = QTimer(self)
+        self._startup_ping_timer.setSingleShot(True)
+        self._startup_ping_timer.timeout.connect(self.dashboard_view.check_all_statuses)
+        self._startup_ping_timer.start(450)
+
+        self._startup_wu_timer = QTimer(self)
+        self._startup_wu_timer.setSingleShot(True)
+        self._startup_wu_timer.timeout.connect(self.dashboard_view.check_all_updates)
+        self._startup_wu_timer.start(1200)
 
     def nativeEvent(self, eventType, message):
         """Enables native Windows edge & corner resizing on the frameless window."""
@@ -967,6 +975,17 @@ class MainWindow(QMainWindow):
         self.search_view.target_server(conn)
 
     def closeEvent(self, event) -> None:
+        import warnings
+        for tmr_attr in ("_startup_ping_timer", "_startup_wu_timer", "_translucency_timer"):
+            tmr = getattr(self, tmr_attr, None)
+            if tmr is not None:
+                tmr.stop()
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", RuntimeWarning)
+                    try:
+                        tmr.timeout.disconnect()
+                    except Exception:
+                        pass
         self.status_board_view.save_current_layout()
         if not self.isMaximized() and not self.isMinimized():
             g = self.geometry()
