@@ -167,8 +167,6 @@ def _check_wmi_reboot_pending(conn: ServerConnection, is_local: bool) -> tuple[b
 
 def _query_ps_wua_cache(conn: ServerConnection, is_local: bool) -> Optional[tuple[int, bool]]:
     """Queries offline Microsoft.Update.Session searcher count (never blocks online WU) via local/WinRM PS."""
-    if not _IS_WINDOWS:
-        return None
     inner_ps = (
         "$ErrorActionPreference='SilentlyContinue';"
         "$rb=[int]((Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') "
@@ -178,6 +176,32 @@ def _query_ps_wua_cache(conn: ServerConnection, is_local: bool) -> Optional[tupl
         "$cnt=($srch.Search(\"IsInstalled=0 and IsHidden=0 and Type='Software'\")).Updates.Count}catch{};"
         "Write-Output \"$cnt|$rb\""
     )
+    if not _IS_WINDOWS:
+        if is_local:
+            return None
+        try:
+            import winrm
+        except ImportError:
+            return None
+        try:
+            sess = winrm.Session(
+                f"http://{conn.host}:5985/wsman",
+                auth=(conn.full_username, conn.password),
+                transport="ntlm",
+                read_timeout_sec=10,
+                operation_timeout_sec=8,
+            )
+            r = sess.run_ps(inner_ps)
+            if r.status_code != 0:
+                return None
+            out = (r.std_out or b"").decode("utf-8", errors="replace").strip().splitlines()
+            for line in reversed(out):
+                if "|" in line:
+                    c_s, r_s = line.strip().split("|", 1)
+                    return int(c_s), bool(int(r_s))
+        except Exception:
+            return None
+        return None
     if is_local:
         cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", inner_ps]
     else:

@@ -486,6 +486,42 @@ class ServerAlertWorker(QThread):
                 last_exc = exc
         raise last_exc or RuntimeError("WMI ConnectServer falló")
 
+    def _poll_sample_winrm(self) -> tuple[float, float]:
+        """Polls remote Windows CPU and RAM percentage via pywinrm from Linux/macOS."""
+        try:
+            import winrm
+        except ImportError as exc:
+            raise RuntimeError(
+                "Instala 'pywinrm' en el entorno Unix (pip install pywinrm) para monitorear servidores remotos."
+            ) from exc
+
+        ps = (
+            "$ErrorActionPreference='Stop';"
+            "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average;"
+            "$os=Get-CimInstance Win32_OperatingSystem;"
+            "$tot=[double]$os.TotalVisibleMemorySize;"
+            "$free=[double]$os.FreePhysicalMemory;"
+            "$ram=if($tot -gt 0){(($tot-$free)/$tot)*100.0}else{0.0};"
+            "Write-Output ('{0:F1}|{1:F1}' -f [double]$cpu, $ram)"
+        )
+        sess = winrm.Session(
+            f"http://{self.target.host}:5985/wsman",
+            auth=(self.target.full_username, self.target.password),
+            transport="ntlm",
+            read_timeout_sec=10,
+            operation_timeout_sec=8,
+        )
+        r = sess.run_ps(ps)
+        if r.status_code != 0:
+            err = (r.std_err or b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"Error WinRM al consultar {self.target.host}: {err or r.status_code}")
+        out = (r.std_out or b"").decode("utf-8", errors="replace").strip().splitlines()
+        for line in reversed(out):
+            if "|" in line:
+                c_s, r_s = line.strip().replace(",", ".").split("|", 1)
+                return round(float(c_s), 1), round(float(r_s), 1)
+        raise RuntimeError(f"Respuesta WinRM inesperada de {self.target.host}")
+
     def _poll_sample(self) -> tuple[float, float]:
         if is_local_host(self.target.host):
             cpu_pct = float(psutil.cpu_percent(interval=0.2))
@@ -493,7 +529,7 @@ class ServerAlertWorker(QThread):
             return round(cpu_pct, 1), round(ram_pct, 1)
 
         if not _IS_WINDOWS:
-            raise RuntimeError("El monitoreo WMI remoto solo funciona desde Windows.")
+            return self._poll_sample_winrm()
 
         if self._svc is None:
             self._svc = self._connect_wmi()
