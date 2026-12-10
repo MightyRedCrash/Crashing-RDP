@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -56,6 +57,7 @@ class DashboardView(QWidget):
         self._update_cache: dict[str, UpdateCheckResult] = {}
         self._ping_worker: Optional[BatchStatusPingWorker] = None
         self._update_worker: Optional[BatchWindowsUpdateWorker] = None
+        self._refreshing = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 10)
@@ -71,11 +73,13 @@ class DashboardView(QWidget):
         header_row.addWidget(self.lbl_title)
 
         self.filter_host = QWidget()
+        self.filter_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.filter_bar = WrapFlowLayout(self.filter_host, margin=0, h_spacing=6, v_spacing=4)
         header_row.addWidget(self.filter_host)
 
         self.btn_check_updates_all = QPushButton(" Chequear Updates")
         self.btn_check_updates_all.setObjectName("PillBtn")
+        self.btn_check_updates_all.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.btn_check_updates_all.setFixedHeight(28)
         self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
         self.btn_check_updates_all.setToolTip("Chequear Windows Update en todas las conexiones visibles en pantalla")
@@ -167,70 +171,80 @@ class DashboardView(QWidget):
         stats.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
         self._lbl_stats = stats
         self.filter_bar.addWidget(stats)
-        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def refresh(self) -> None:
-        all_conns = self.store.all()
-        self._rebuild_filter_pills(all_conns)
-
-        filtered = []
-        for c in all_conns:
-            if self._favorites_only and not c.is_favorite:
-                continue
-            if self._group_filter != "Todos" and (c.group or "General") != self._group_filter:
-                continue
-            if self._search_text:
-                hay = f"{c.name} {c.host} {c.group} {c.username} {c.notes}".lower()
-                if self._search_text not in hay:
-                    continue
-            filtered.append(c)
-
-        # Favorites first, then most recently connected, then name
-        filtered.sort(key=lambda c: (not c.is_favorite, not bool(c.last_connected), c.name.lower()))
-        self._filtered_conns = list(filtered)
-
-        while self.grid_layout.count() > 0:
-            item = self.grid_layout.takeAt(0)
-            w = item.widget()
-            if w:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
-        self._cards.clear()
-
-        if not filtered:
-            self._render_empty_state(bool(all_conns))
-            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
+        if self._refreshing:
             return
+        self._refreshing = True
+        try:
+            all_conns = self.store.all()
+            self._rebuild_filter_pills(all_conns)
 
-        cols = max(1, (max(640, self.width() - 60)) // 320)
-        for idx, conn in enumerate(filtered):
-            card = ServerCard(conn, self.store.thumbnail_path(conn))
-            card.connect_requested.connect(self.connect_requested.emit)
-            card.connect_external_requested.connect(self.connect_external_requested.emit)
-            card.ping_requested.connect(self.ping_requested.emit)
-            card.ports_requested.connect(self.ports_requested.emit)
-            card.monitor_requested.connect(self.monitor_requested.emit)
-            card.search_requested.connect(self.search_requested.emit)
-            card.check_updates_requested.connect(self.check_single_update)
-            card.favorite_toggled.connect(self.favorite_toggled.emit)
-            card.pin_monitor_toggled.connect(self.pin_monitor_toggled.emit)
-            card.rename_requested.connect(self.rename_requested.emit)
-            card.edit_requested.connect(self.edit_requested.emit)
-            card.duplicate_requested.connect(self.duplicate_requested.emit)
-            card.delete_requested.connect(self.delete_requested.emit)
-            card.selected.connect(self.server_selected.emit)
+            filtered = []
+            for c in all_conns:
+                if self._favorites_only and not c.is_favorite:
+                    continue
+                if self._group_filter != "Todos" and (c.group or "General") != self._group_filter:
+                    continue
+                if self._search_text:
+                    hay = f"{c.name} {c.host} {c.group} {c.username} {c.notes}".lower()
+                    if self._search_text not in hay:
+                        continue
+                filtered.append(c)
 
-            if conn.id in self._status_cache:
-                online, lat = self._status_cache[conn.id]
-                card.set_online_status(online, lat)
-            if conn.id in self._update_cache:
-                card.set_update_status(self._update_cache[conn.id])
+            # Favorites first, then most recently connected, then name
+            filtered.sort(key=lambda c: (not c.is_favorite, not bool(c.last_connected), c.name.lower()))
+            self._filtered_conns = list(filtered)
 
-            row, col = divmod(idx, cols)
-            self.grid_layout.addWidget(card, row, col)
-            self._cards[conn.id] = card
-        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
+            while self.grid_layout.count() > 0:
+                item = self.grid_layout.takeAt(0)
+                w = item.widget()
+                if w:
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
+            self._cards.clear()
+
+            if not filtered:
+                self._render_empty_state(bool(all_conns))
+                self.filter_host.updateGeometry()
+                self.grid_host.updateGeometry()
+                self.update()
+                return
+
+            cols = max(1, (max(640, self.width() - 60)) // 320)
+            for idx, conn in enumerate(filtered):
+                card = ServerCard(conn, self.store.thumbnail_path(conn))
+                card.connect_requested.connect(self.connect_requested.emit)
+                card.connect_external_requested.connect(self.connect_external_requested.emit)
+                card.ping_requested.connect(self.ping_requested.emit)
+                card.ports_requested.connect(self.ports_requested.emit)
+                card.monitor_requested.connect(self.monitor_requested.emit)
+                card.search_requested.connect(self.search_requested.emit)
+                card.check_updates_requested.connect(self.check_single_update)
+                card.favorite_toggled.connect(self.favorite_toggled.emit)
+                card.pin_monitor_toggled.connect(self.pin_monitor_toggled.emit)
+                card.rename_requested.connect(self.rename_requested.emit)
+                card.edit_requested.connect(self.edit_requested.emit)
+                card.duplicate_requested.connect(self.duplicate_requested.emit)
+                card.delete_requested.connect(self.delete_requested.emit)
+                card.selected.connect(self.server_selected.emit)
+
+                if conn.id in self._status_cache:
+                    online, lat = self._status_cache[conn.id]
+                    card.set_online_status(online, lat)
+                if conn.id in self._update_cache:
+                    card.set_update_status(self._update_cache[conn.id])
+
+                row, col = divmod(idx, cols)
+                self.grid_layout.addWidget(card, row, col)
+                self._cards[conn.id] = card
+
+            self.filter_host.updateGeometry()
+            self.grid_host.updateGeometry()
+            self.update()
+        finally:
+            self._refreshing = False
 
     def _render_empty_state(self, has_any_servers: bool) -> None:
         box = QFrame()

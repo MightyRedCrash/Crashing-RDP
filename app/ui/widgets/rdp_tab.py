@@ -230,6 +230,7 @@ class EmbeddedRdpTab(QWidget):
         self._manual_capture_pending = False
         self._last_clip_text: str = ""
         self._filter_installed = False
+        self._shutting_down = False
 
         self._host_event.connect(self._on_host_event)
 
@@ -534,8 +535,11 @@ class EmbeddedRdpTab(QWidget):
         self._remote_focused = False
         if _IS_WINDOWS:
             self._send_cmd("RELEASE_FOCUS")
-        if was_remote:
-            self._style_kbd_button()
+        if was_remote and not self._shutting_down:
+            try:
+                self._style_kbd_button()
+            except RuntimeError:
+                pass
 
     def grab_remote_keyboard(self) -> None:
         """Assigns Win/Alt/Ctrl special keys to the active RDP session."""
@@ -553,7 +557,7 @@ class EmbeddedRdpTab(QWidget):
         the WS_CHILD RdpHost.exe process naturally deactivates Qt's top-level event focus!
         RdpHost.exe's own WH_MOUSE_LL + foreground guard handles desktop/taskbar clicks cleanly.
         """
-        if not self._remote_focused or event.type() != QEvent.Type.MouseButtonPress:
+        if self._shutting_down or not self._remote_focused or event.type() != QEvent.Type.MouseButtonPress:
             return False
         if not self.isVisible():
             return False
@@ -661,6 +665,8 @@ class EmbeddedRdpTab(QWidget):
         return wrap
 
     def connect_rdp(self, prompt_if_empty: bool = True) -> None:
+        if self._shutting_down:
+            return
         self.error_bar.setVisible(False)
 
         if prompt_if_empty and (not self.conn.full_username or not self.conn.password):
@@ -924,6 +930,8 @@ class EmbeddedRdpTab(QWidget):
                 pass
 
     def _on_host_event(self, ev: dict) -> None:
+        if self._shutting_down:
+            return
         kind = ev.get("event", "")
         if kind == "ready":
             self._child_hwnd = int(ev.get("hwnd") or 0)
@@ -992,7 +1000,7 @@ class EmbeddedRdpTab(QWidget):
             self._show_error(str(ev.get("message") or "Error al conectar."))
 
     def _sync_size(self) -> None:
-        if not self._proc or self._proc.poll() is not None:
+        if self._shutting_down or not self._proc or self._proc.poll() is not None:
             return
         if _IS_WINDOWS:
             try:
@@ -1050,7 +1058,7 @@ class EmbeddedRdpTab(QWidget):
             self._resize_sync_timer.start()
 
     def capture_thumbnail(self, manual: bool = False) -> bool:
-        if not self._proc or self._proc.poll() is not None or not self.isVisible():
+        if self._shutting_down or not self._proc or self._proc.poll() is not None or not self.isVisible():
             return False
         win = self.window()
         if not manual and win is not None:
@@ -1102,6 +1110,8 @@ class EmbeddedRdpTab(QWidget):
         return True
 
     def _prompt_and_reconnect(self, reason: str) -> None:
+        if self._shutting_down:
+            return
         if self._prompt_credentials(reason):
             self.connect_rdp(prompt_if_empty=False)
 
@@ -1139,16 +1149,26 @@ class EmbeddedRdpTab(QWidget):
         self._connected = False
         self._set_state("Desconectado", Colors.TEXT_MUTED)
 
-    def _stop_host(self) -> None:
+    def _stop_host(self) -> Optional[subprocess.Popen]:
         self._thumb_timer.stop()
         self._resize_sync_timer.stop()
         proc = self._proc
         q = self._cmd_queue
         rdp_file = self._temp_rdp_file
+        child_hwnd = self._child_hwnd
         self._proc = None
         self._cmd_queue = None
         self._temp_rdp_file = None
         self._child_hwnd = 0
+
+        if _IS_WINDOWS and child_hwnd:
+            try:
+                ctypes.windll.user32.ShowWindowAsync(
+                    ctypes.c_void_p(child_hwnd),
+                    win32con.SW_HIDE,
+                )
+            except Exception:
+                pass
 
         if q is not None:
             try:
@@ -1191,14 +1211,25 @@ class EmbeddedRdpTab(QWidget):
                 rdp_file.unlink()
             except OSError:
                 pass
+        return proc
 
     def _set_state(self, text: str, color: str) -> None:
-        self.lbl_dot.setStyleSheet(f"color: {color}; font-size: 11px;")
-        self.lbl_status.setText(f"{self.conn.display_address} · {text}")
+        if self._shutting_down:
+            return
+        try:
+            self.lbl_dot.setStyleSheet(f"color: {color}; font-size: 11px;")
+            self.lbl_status.setText(f"{self.conn.display_address} · {text}")
+        except RuntimeError:
+            pass
 
     def _show_error(self, msg: str) -> None:
-        self.lbl_error.setText(msg)
-        self.error_bar.setVisible(True)
+        if self._shutting_down:
+            return
+        try:
+            self.lbl_error.setText(msg)
+            self.error_bar.setVisible(True)
+        except RuntimeError:
+            pass
 
     def suspend_for_background(self) -> None:
         """Unloads Win32 hooks and pauses timers while main window is minimized or inactive."""
@@ -1220,9 +1251,16 @@ class EmbeddedRdpTab(QWidget):
                 self._last_sent_size = (0, 0, 0)
                 self._resize_sync_timer.start()
 
-    def shutdown(self) -> None:
+    def shutdown(self) -> Optional[subprocess.Popen]:
+        self._shutting_down = True
+        try:
+            self.release_remote_keyboard()
+        except Exception:
+            pass
         self._keepalive_timer.stop()
         self._clip_poll_timer.stop()
+        self._thumb_timer.stop()
+        self._resize_sync_timer.stop()
         if self._filter_installed:
             app = QApplication.instance()
             if app is not None:
@@ -1237,6 +1275,4 @@ class EmbeddedRdpTab(QWidget):
                 cb.dataChanged.disconnect(self._on_clipboard_changed)
         except Exception:
             pass
-        if self._connected:
-            self.capture_thumbnail(manual=False)
-        self._stop_host()
+        return self._stop_host()

@@ -566,6 +566,7 @@ class AlertsView(QWidget):
         root.addWidget(QLabel("Registro en vivo de alertas y envíos a WhatsApp:"))
         self.log_box = QPlainTextEdit()
         self.log_box.setReadOnly(True)
+        self.log_box.setMaximumBlockCount(500)
         self.log_box.setMinimumHeight(95)
         self.log_box.setMaximumHeight(160)
         root.addWidget(self.log_box, 1)

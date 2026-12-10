@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         self.settings = settings or AppSettings()
         self._selected_server_id: Optional[str] = None
         self._rdp_tabs: dict[str, EmbeddedRdpTab] = {}
+        self._retiring_rdp_tabs: list[QWidget] = []
         self._last_home_section = "dashboard"
         self._dashboard_dirty = False
         self._normal_geometry: Optional[list[int]] = None
@@ -986,13 +987,20 @@ class MainWindow(QMainWindow):
             f" {conn.name or conn.host}",
         )
         # Replace default Fusion orange close square with a clean minimalist SVG close button
-        close_btn = QPushButton()
+        # Parent to the tab bar + keep a Python ref: PySide2 (Server 2012 build) does NOT transfer
+        # ownership in setTabButton(), so an unparented button gets GC'd -> dangling pointer -> crash.
+        close_btn = QPushButton(self.workspace_tabs.tabBar())
+        tab._close_btn = close_btn
         close_btn.setObjectName("IconBtn")
         close_btn.setFixedSize(18, 18)
         close_btn.setIcon(svg_icon("close", Colors.TEXT_MUTED, 11))
         close_btn.setToolTip("Cerrar pestaña")
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.clicked.connect(lambda _=False, t=tab: self._close_workspace_tab(self.workspace_tabs.indexOf(t)))
+        close_btn.clicked.connect(
+            lambda _=False, t=tab: QTimer.singleShot(
+                0, lambda tab_ref=t: self._close_workspace_tab(self.workspace_tabs.indexOf(tab_ref))
+            )
+        )
         self.workspace_tabs.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, close_btn)
 
         self._rdp_tabs[conn.id] = tab
@@ -1009,17 +1017,44 @@ class MainWindow(QMainWindow):
         self.dashboard_view.refresh()
 
     def _close_workspace_tab(self, index: int) -> None:
-        if index <= 0:
+        if index <= 0 or index >= self.workspace_tabs.count():
             return  # Tab 0 (Inicio) is permanently pinned
         widget = self.workspace_tabs.widget(index)
+        proc = None
+        if widget is not None:
+            self._dirty_theme_views.discard(widget)
         if isinstance(widget, EmbeddedRdpTab):
-            widget.shutdown()
+            proc = widget.shutdown()
             self._rdp_tabs.pop(widget.conn.id, None)
         self.workspace_tabs.removeTab(index)
-        if widget:
-            widget.deleteLater()
+        if widget is not None:
+            widget.hide()
+            widget.setParent(None)
+            if proc is not None and proc.poll() is None:
+                self._retiring_rdp_tabs.append(widget)
+                QTimer.singleShot(150, lambda w=widget, p=proc: self._retire_rdp_widget(w, p, 0))
+            else:
+                widget.deleteLater()
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
-        self.dashboard_view.refresh()
+        if self._dashboard_dirty and self.workspace_tabs.currentIndex() == 0:
+            self._dashboard_dirty = False
+            self.dashboard_view.refresh()
+
+    def _retire_rdp_widget(self, widget: QWidget, proc, attempts: int = 0) -> None:
+        if widget not in self._retiring_rdp_tabs:
+            return
+        try:
+            finished = proc.poll() is not None
+        except Exception:
+            finished = True
+        if finished or attempts >= 18:
+            self._retiring_rdp_tabs.remove(widget)
+            try:
+                widget.deleteLater()
+            except RuntimeError:
+                pass
+            return
+        QTimer.singleShot(150, lambda w=widget, p=proc, a=attempts + 1: self._retire_rdp_widget(w, p, a))
 
     def _open_ping_for(self, server_id: str) -> None:
         conn = self.store.get(server_id)
@@ -1092,6 +1127,12 @@ class MainWindow(QMainWindow):
         self.alerts_view.shutdown()
         while self.workspace_tabs.count() > 1:
             self._close_workspace_tab(self.workspace_tabs.count() - 1)
+        for rw in list(self._retiring_rdp_tabs):
+            try:
+                rw.deleteLater()
+            except RuntimeError:
+                pass
+        self._retiring_rdp_tabs.clear()
         if _IS_WINDOWS:
             try:
                 user32 = ctypes.WinDLL("user32", use_last_error=True)
