@@ -207,6 +207,8 @@ class DashboardView(QWidget):
 
             if not filtered:
                 self._render_empty_state(bool(all_conns))
+                self.filter_bar.activate()
+                self.grid_layout.activate()
                 self.filter_host.updateGeometry()
                 self.grid_host.updateGeometry()
                 self.update()
@@ -240,6 +242,8 @@ class DashboardView(QWidget):
                 self.grid_layout.addWidget(card, row, col)
                 self._cards[conn.id] = card
 
+            self.filter_bar.activate()
+            self.grid_layout.activate()
             self.filter_host.updateGeometry()
             self.grid_host.updateGeometry()
             self.update()

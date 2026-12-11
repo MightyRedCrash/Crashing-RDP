@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QCoreApplication, QEasingCurve, QEvent, QPropertyAnimation, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
@@ -81,7 +81,6 @@ class CollapsibleSidebar(QWidget):
         self.fav_layout.setContentsMargins(0, 0, 0, 0)
         self.fav_layout.setSpacing(2)
         self.fav_layout.addStretch(1)
-        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
         self.fav_scroll.setWidget(self.fav_container)
         root.addWidget(self.fav_scroll, 1)
 
@@ -191,7 +190,6 @@ class CollapsibleSidebar(QWidget):
                 )
                 self.fav_layout.addWidget(row)
         self.fav_layout.addStretch(1)
-        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _open_fav_menu(self, anchor: QPushButton, pos, server_id: str) -> None:
         menu = QMenu(self)

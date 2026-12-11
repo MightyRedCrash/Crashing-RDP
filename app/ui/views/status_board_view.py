@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Optional
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QMouseEvent, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -1301,7 +1301,6 @@ class StatusBoardView(QWidget):
 
         if self._expanded_id and self._expanded_id not in {c.id for c in pinned}:
             self.collapse_detail()
-        QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _max_tile_width(self) -> int:
         return max(340, self.scroll.viewport().width() - 12)

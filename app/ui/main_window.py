@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import ctypes
+import logging
 from pathlib import Path
 import sys
 import threading
@@ -62,6 +63,7 @@ _HTBOTTOM = 15
 _HTBOTTOMLEFT = 16
 _HTBOTTOMRIGHT = 17
 _RESIZE_MARGIN = 6
+_LOG = logging.getLogger("crashing_rdp")
 
 
 class MainWindow(QMainWindow):
@@ -733,7 +735,7 @@ class MainWindow(QMainWindow):
                         if tab_idx >= 0 and tab_idx != self.workspace_tabs.currentIndex():
                             cur_w.set_ax_visible(False)
                             QTimer.singleShot(
-                                15,
+                                25,
                                 lambda idx=tab_idx: (
                                     self.workspace_tabs.setCurrentIndex(idx)
                                     if 0 <= idx < self.workspace_tabs.count()
@@ -840,7 +842,7 @@ class MainWindow(QMainWindow):
             cur_w = self.workspace_tabs.currentWidget()
             if isinstance(cur_w, EmbeddedRdpTab) and getattr(cur_w, "_child_hwnd", 0):
                 cur_w.set_ax_visible(False)
-                QTimer.singleShot(15, lambda k=key, s=seq: self._finish_navigate(k, s))
+                QTimer.singleShot(25, lambda k=key, s=seq: self._finish_navigate(k, s))
                 return
             if isinstance(cur_w, EmbeddedRdpTab):
                 cur_w.set_ax_visible(False)
@@ -849,51 +851,54 @@ class MainWindow(QMainWindow):
     def _finish_navigate(self, key: str, seq: int) -> None:
         if seq != self._nav_seq:
             return
-        selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
-        if self.workspace_tabs.currentIndex() != 0:
-            self.workspace_tabs.setCurrentIndex(0)
+        try:
+            selected = self.store.get(self._selected_server_id) if self._selected_server_id else None
+            if self.workspace_tabs.currentIndex() != 0:
+                self.workspace_tabs.setCurrentIndex(0)
 
-        target_map = {
-            "dashboard": self.dashboard_view,
-            "favorites": self.dashboard_view,
-            "status": self.status_board_view,
-            "ping": self.ping_view,
-            "ports": self.ports_view,
-            "monitor": self.monitor_view,
-            "search": self.search_view,
-            "alerts": self.alerts_view,
-        }
-        target_view = target_map.get(key)
-        self._refresh_view_theme_if_dirty(target_view)
+            target_map = {
+                "dashboard": self.dashboard_view,
+                "favorites": self.dashboard_view,
+                "status": self.status_board_view,
+                "ping": self.ping_view,
+                "ports": self.ports_view,
+                "monitor": self.monitor_view,
+                "search": self.search_view,
+                "alerts": self.alerts_view,
+            }
+            target_view = target_map.get(key)
+            self._refresh_view_theme_if_dirty(target_view)
 
-        if key == "dashboard":
-            self.dashboard_view.set_favorites_only(False)
-            self.home_stack.setCurrentWidget(self.dashboard_view)
-        elif key == "favorites":
-            self.dashboard_view.set_favorites_only(True)
-            self.home_stack.setCurrentWidget(self.dashboard_view)
-        elif key == "status":
-            self.home_stack.setCurrentWidget(self.status_board_view)
-            self.status_board_view.ensure_synced()
-            self.status_board_view.poll_now()
-        elif key == "ping":
-            self.home_stack.setCurrentWidget(self.ping_view)
-            if selected and not self.ping_view.ed_host.text().strip():
-                self.ping_view.target_server(selected, auto_start=False)
-        elif key == "ports":
-            self.home_stack.setCurrentWidget(self.ports_view)
-            if selected and not self.ports_view.ed_host.text().strip():
-                self.ports_view.target_server(selected, auto_start=False)
-        elif key == "monitor":
-            self.home_stack.setCurrentWidget(self.monitor_view)
-            if selected:
-                self.monitor_view.target_server(selected, auto_start=False)
-        elif key == "search":
-            self.home_stack.setCurrentWidget(self.search_view)
-            if selected:
-                self.search_view.target_server(selected)
-        elif key == "alerts":
-            self.home_stack.setCurrentWidget(self.alerts_view)
+            if key == "dashboard":
+                self.dashboard_view.set_favorites_only(False)
+                self.home_stack.setCurrentWidget(self.dashboard_view)
+            elif key == "favorites":
+                self.dashboard_view.set_favorites_only(True)
+                self.home_stack.setCurrentWidget(self.dashboard_view)
+            elif key == "status":
+                self.home_stack.setCurrentWidget(self.status_board_view)
+                self.status_board_view.ensure_synced()
+                self.status_board_view.poll_now()
+            elif key == "ping":
+                self.home_stack.setCurrentWidget(self.ping_view)
+                if selected and not self.ping_view.ed_host.text().strip():
+                    self.ping_view.target_server(selected, auto_start=False)
+            elif key == "ports":
+                self.home_stack.setCurrentWidget(self.ports_view)
+                if selected and not self.ports_view.ed_host.text().strip():
+                    self.ports_view.target_server(selected, auto_start=False)
+            elif key == "monitor":
+                self.home_stack.setCurrentWidget(self.monitor_view)
+                if selected:
+                    self.monitor_view.target_server(selected, auto_start=False)
+            elif key == "search":
+                self.home_stack.setCurrentWidget(self.search_view)
+                if selected:
+                    self.search_view.target_server(selected)
+            elif key == "alerts":
+                self.home_stack.setCurrentWidget(self.alerts_view)
+        except Exception:
+            _LOG.exception("Error navigating to %s", key)
 
     def open_add_server_dialog(self) -> None:
         dlg = ServerDialog(existing=None, groups=self.store.groups(), parent=self)
@@ -1029,7 +1034,8 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.removeTab(index)
         if widget is not None:
             widget.hide()
-            widget.setParent(None)
+            # NEVER call widget.setParent(None) while RdpHost.exe WS_CHILD may still be attached:
+            # changing top-level window ownership on a WA_NativeWindow triggers synchronous Win32 reparenting.
             if proc is not None and proc.poll() is None:
                 self._retiring_rdp_tabs.append(widget)
                 QTimer.singleShot(150, lambda w=widget, p=proc: self._retire_rdp_widget(w, p, 0))
@@ -1047,7 +1053,17 @@ class MainWindow(QMainWindow):
             finished = proc.poll() is not None
         except Exception:
             finished = True
-        if finished or attempts >= 18:
+        if not finished and attempts >= 16:
+            # Force-terminate a stalled RdpHost.exe BEFORE destroying its native parent HWND
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            if attempts < 20:
+                QTimer.singleShot(150, lambda w=widget, p=proc, a=attempts + 1: self._retire_rdp_widget(w, p, a))
+                return
+            finished = True
+        if finished:
             self._retiring_rdp_tabs.remove(widget)
             try:
                 widget.deleteLater()

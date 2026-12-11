@@ -967,12 +967,21 @@ class EmbeddedRdpTab(QWidget):
             self._style_kbd_button()
             self._thumb_timer.stop()
             reason = int(ev.get("reason") or 0)
+            self._stop_host()
             self._set_state("Desconectado", Colors.TEXT_MUTED)
+            self._body_stack.setCurrentWidget(self._info_panel)
+            self.lbl_info_title.setText(f"Sesión desconectada · {self.conn.name or self.conn.host}")
             if reason not in (1, 2):
                 msg = _DISCONNECT_REASONS.get(reason, f"Sesión finalizada (código {reason}).")
+                self.lbl_info_body.setText(f"{msg}\n\nPodés usar Reconectar o abrir las herramientas del panel lateral.")
                 self._show_error(msg)
                 if reason in _AUTH_CODES and not self._connected_once:
-                    QTimer.singleShot(150, lambda: self._prompt_and_reconnect(msg))
+                    QTimer.singleShot(150, lambda m=msg: self._prompt_and_reconnect(m))
+            else:
+                self.lbl_info_body.setText(
+                    f"La sesión RDP con {self.conn.display_address} finalizó.\n\n"
+                    "Hacé clic en Reconectar para volver a conectar o cambiá a otra herramienta."
+                )
         elif kind == "unix_exit":
             self._connected = False
             self._remote_focused = False
@@ -1118,36 +1127,46 @@ class EmbeddedRdpTab(QWidget):
     def _open_menu(self) -> None:
         self.release_remote_keyboard()
         menu = QMenu(self)
-        menu.addAction(svg_icon("activity", Colors.CYAN, 14), "Ping", lambda: self.ping_requested.emit(self.conn.id))
-        menu.addAction(svg_icon("shield", Colors.SUCCESS, 14), "Puertos", lambda: self.ports_requested.emit(self.conn.id))
-        menu.addAction(svg_icon("cpu", Colors.WARNING, 14), "Monitor", lambda: self.monitor_requested.emit(self.conn.id))
-        menu.addAction(svg_icon("search", Colors.ACCENT, 14), "Buscar archivos", lambda: self.search_requested.emit(self.conn.id))
+
+        def _add(icon_obj, text: str, cb) -> None:
+            act = menu.addAction(icon_obj, text)
+            act.setData(cb)
+
+        _add(svg_icon("activity", Colors.CYAN, 14), "Ping", lambda: self.ping_requested.emit(self.conn.id))
+        _add(svg_icon("shield", Colors.SUCCESS, 14), "Puertos", lambda: self.ports_requested.emit(self.conn.id))
+        _add(svg_icon("cpu", Colors.WARNING, 14), "Monitor", lambda: self.monitor_requested.emit(self.conn.id))
+        _add(svg_icon("search", Colors.ACCENT, 14), "Buscar archivos", lambda: self.search_requested.emit(self.conn.id))
         menu.addSeparator()
         if _IS_WINDOWS:
-            menu.addAction(svg_icon("keyboard", Colors.ACCENT, 14), "Menú Inicio remoto (Tecla Windows)", lambda: self._send_cmd("SEND_WIN_KEY"))
-            menu.addAction(svg_icon("maximize", Colors.TEXT_PRIMARY, 14), "Ajustar resolución", lambda: self._send_cmd("FIT"))
-            menu.addAction(svg_icon("monitor", Colors.TEXT_PRIMARY, 14), "Pantalla completa", lambda: self._send_cmd("FULLSCREEN"))
+            _add(svg_icon("keyboard", Colors.ACCENT, 14), "Menú Inicio remoto (Tecla Windows)", lambda: self._send_cmd("SEND_WIN_KEY"))
+            _add(svg_icon("maximize", Colors.TEXT_PRIMARY, 14), "Ajustar resolución", lambda: self._send_cmd("FIT"))
+            _add(svg_icon("monitor", Colors.TEXT_PRIMARY, 14), "Pantalla completa", lambda: self._send_cmd("FULLSCREEN"))
         else:
-            menu.addAction(svg_icon("maximize", Colors.TEXT_PRIMARY, 14), "Ajustar resolución", self._sync_size)
-        menu.addAction(svg_icon("tag", Colors.ACCENT, 14), "Renombrar alias...", lambda: self.rename_requested.emit(self.conn.id))
-        menu.addAction(svg_icon("edit", Colors.TEXT_SECONDARY, 14), "Cambiar credenciales", lambda: self._prompt_and_reconnect(""))
+            _add(svg_icon("maximize", Colors.TEXT_PRIMARY, 14), "Ajustar resolución", self._sync_size)
+        _add(svg_icon("tag", Colors.ACCENT, 14), "Renombrar alias...", lambda: self.rename_requested.emit(self.conn.id))
+        _add(svg_icon("edit", Colors.TEXT_SECONDARY, 14), "Cambiar credenciales", lambda: self._prompt_and_reconnect(""))
         ext_lbl = "Abrir en mstsc.exe aparte" if _IS_WINDOWS else "Abrir en ventana RDP aparte"
-        menu.addAction(svg_icon("external", Colors.TEXT_SECONDARY, 14), ext_lbl, lambda: launch_native_rdp(self.conn, embedded=False))
+        _add(svg_icon("external", Colors.TEXT_SECONDARY, 14), ext_lbl, lambda: launch_native_rdp(self.conn, embedded=False))
         menu.addSeparator()
-        menu.addAction(svg_icon("plug", Colors.DANGER, 14), "Desconectar", self.disconnect_rdp)
-        menu.exec(self.btn_more.mapToGlobal(QPoint(0, self.btn_more.height() + 4)))
+        _add(svg_icon("plug", Colors.DANGER, 14), "Desconectar", self.disconnect_rdp)
+        chosen = menu.exec(self.btn_more.mapToGlobal(QPoint(0, self.btn_more.height() + 4)))
+        cb = chosen.data() if chosen is not None else None
+        menu.deleteLater()
+        if callable(cb):
+            QTimer.singleShot(0, lambda f=cb: f() if not self._shutting_down else None)
 
     def disconnect_rdp(self) -> None:
         self.release_remote_keyboard()
-        if self._connected:
-            self.capture_thumbnail(manual=False)
-        if _IS_WINDOWS:
-            self._send_cmd("DISCONNECT")
-        else:
-            self._stop_host()
+        self._stop_host()
         self._thumb_timer.stop()
         self._connected = False
         self._set_state("Desconectado", Colors.TEXT_MUTED)
+        self.lbl_info_title.setText(f"Sesión desconectada · {self.conn.name or self.conn.host}")
+        self.lbl_info_body.setText(
+            f"Se desconectó la sesión RDP de {self.conn.display_address}.\n\n"
+            "Hacé clic en Reconectar para volver a abrirla."
+        )
+        self._body_stack.setCurrentWidget(self._info_panel)
 
     def _stop_host(self) -> Optional[subprocess.Popen]:
         self._thumb_timer.stop()
@@ -1171,11 +1190,16 @@ class EmbeddedRdpTab(QWidget):
                 pass
 
         if q is not None:
-            try:
-                q.put_nowait("QUIT")
-                q.put_nowait(None)
-            except queue.Full:
-                pass
+            while q.qsize() >= 120:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
+            for item in ("QUIT", None):
+                try:
+                    q.put_nowait(item)
+                except queue.Full:
+                    pass
 
         if proc and proc.poll() is None:
             if not _IS_WINDOWS:

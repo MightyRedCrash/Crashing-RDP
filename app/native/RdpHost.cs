@@ -322,6 +322,7 @@ namespace CrashingRdpHost
         private bool _connected;
         private bool _loggedIn;
         private bool _remoteFocused;
+        private bool _quitting;
 
         // State tracking for atomic Win / Alt combos over IMsRdpClientNonScriptable::SendKeys
         private bool _remoteWinDown;
@@ -415,6 +416,8 @@ namespace CrashingRdpHost
             _fgGuard = new System.Windows.Forms.Timer { Interval = 350 };
             _fgGuard.Tick += (s, e) =>
             {
+                if (_quitting)
+                    return;
                 bool fg = Visible && IsOurWindowForeground();
                 if (!fg)
                 {
@@ -707,7 +710,7 @@ namespace CrashingRdpHost
             }
         }
 
-        private void SetRemoteFocused(bool remote)
+        private void SetRemoteFocused(bool remote, bool suppressEmit = false)
         {
             if (!remote)
             {
@@ -716,12 +719,35 @@ namespace CrashingRdpHost
             if (_remoteFocused == remote)
                 return;
             _remoteFocused = remote;
-            Emit("{\"event\":\"focus_changed\",\"remote\":" + (remote ? "true" : "false") + "}");
+            if (!suppressEmit)
+            {
+                Emit("{\"event\":\"focus_changed\",\"remote\":" + (remote ? "true" : "false") + "}");
+            }
+        }
+
+        private void ScheduleRemoteFocus(bool remote)
+        {
+            if (_remoteFocused == remote)
+                return;
+            _remoteFocused = remote;
+            if (_quitting || IsDisposed || !IsHandleCreated)
+                return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (!remote)
+                        ReleaseStuckRemoteModifiers();
+                    if (!_quitting)
+                        Emit("{\"event\":\"focus_changed\",\"remote\":" + (remote ? "true" : "false") + "}");
+                }));
+            }
+            catch { }
         }
 
         private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            if (nCode >= 0 && Visible)
+            if (nCode >= 0 && Visible && !_quitting)
             {
                 int msg = wParam.ToInt32();
                 if (_remoteFocused && msg == NativeMethods.WM_MOUSEMOVE)
@@ -741,11 +767,11 @@ namespace CrashingRdpHost
                         {
                             _lastUserInputUtcMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
                             if (!_remoteFocused)
-                                SetRemoteFocused(true);
+                                ScheduleRemoteFocus(true);
                         }
                         else if (_remoteFocused)
                         {
-                            SetRemoteFocused(false);
+                            ScheduleRemoteFocus(false);
                         }
                     }
                     catch { }
@@ -826,7 +852,7 @@ namespace CrashingRdpHost
                     if (!_remoteFocused || !IsOurWindowForeground())
                     {
                         if (_remoteFocused && !IsOurWindowForeground())
-                            SetRemoteFocused(false);
+                            ScheduleRemoteFocus(false);
                         return NativeMethods.CallNextHookEx(_kbdHook, nCode, wParam, lParam);
                     }
 
@@ -1057,7 +1083,18 @@ namespace CrashingRdpHost
                                 _loggedIn = false;
                                 _cachedInputHwnd = IntPtr.Zero;
                                 _postConnectSync.Stop();
-                                BeginInvoke(new Action(() => SetRemoteFocused(false)));
+                                if (!_quitting && !IsDisposed && IsHandleCreated)
+                                {
+                                    try
+                                    {
+                                        BeginInvoke(new Action(() =>
+                                        {
+                                            SetRemoteFocused(false);
+                                            UninstallInputHooks();
+                                        }));
+                                    }
+                                    catch { }
+                                }
                             }
                         );
                         _ax.AttachEvents(sink);
@@ -1356,10 +1393,19 @@ namespace CrashingRdpHost
                 }
                 else if (cmd == "QUIT")
                 {
-                    SetRemoteFocused(false);
+                    _quitting = true;
                     UninstallInputHooks();
+                    SetRemoteFocused(false, suppressEmit: true);
+                    Visible = false;
+                    var exitWatchdog = new Thread(() =>
+                    {
+                        Thread.Sleep(1100);
+                        try { Environment.Exit(0); } catch { }
+                    }) { IsBackground = true };
+                    exitWatchdog.Start();
                     try { if (_ax != null && _ax.Ocx != null && _connected) ((dynamic)_ax.Ocx).Disconnect(); } catch { }
                     Close();
+                    Application.Exit();
                 }
             }
             catch { }

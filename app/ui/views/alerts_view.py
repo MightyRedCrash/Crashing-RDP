@@ -8,7 +8,7 @@ import time
 from typing import Optional
 import warnings
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QThread, QTime, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -620,8 +620,6 @@ class AlertsView(QWidget):
         self._extra_line_rows.clear()
         for ln in lines:
             self._add_extra_line_row(ln)
-        if lines:
-            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _add_extra_line_row(self, line: Optional[WhatsAppLine]) -> None:
         idx_hint = len(self._extra_line_rows) + 2
@@ -638,7 +636,6 @@ class AlertsView(QWidget):
             row.hide()
             row.setParent(None)
             row.deleteLater()
-            QTimer.singleShot(0, lambda: QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete))
 
     def _on_test_single_line(self, row: object) -> None:
         if not isinstance(row, _ExtraLineRow):
