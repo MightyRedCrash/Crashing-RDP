@@ -14,11 +14,17 @@ namespace CrashingRdpHost
     internal static class NativeMethods
     {
         public const int GWL_STYLE = -16;
+        public const int GWL_EXSTYLE = -20;
         public const int WS_CHILD = 0x40000000;
         public const int WS_VISIBLE = 0x10000000;
         public const int WS_POPUP = unchecked((int)0x80000000);
+        public const int WS_CLIPSIBLINGS = 0x04000000;
+        public const int WS_CLIPCHILDREN = 0x02000000;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
         public const int WS_CAPTION = 0x00C00000;
         public const int WS_THICKFRAME = 0x00040000;
+        public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_FRAMECHANGED = 0x0020;
@@ -366,26 +372,21 @@ namespace CrashingRdpHost
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.FromArgb(11, 13, 18);
 
+            int initX = 0;
+            int initY = 0;
             int initW = 1024;
             int initH = 700;
-            int envW = 0, envH = 0;
-            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_W") ?? "0", out envW) && envW >= 400)
+            int envX = 0, envY = 0, envW = 0, envH = 0;
+            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_X") ?? "0", out envX))
+                initX = envX;
+            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_Y") ?? "0", out envY))
+                initY = envY;
+            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_W") ?? "0", out envW) && envW >= 200)
                 initW = envW;
-            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_H") ?? "0", out envH) && envH >= 300)
+            if (int.TryParse(Environment.GetEnvironmentVariable("CRDP_INIT_H") ?? "0", out envH) && envH >= 150)
                 initH = envH;
 
-            NativeMethods.RECT rc;
-            if (_parentHwnd != IntPtr.Zero && NativeMethods.GetClientRect(_parentHwnd, out rc))
-            {
-                int pw = rc.Right - rc.Left;
-                int ph = rc.Bottom - rc.Top;
-                if (pw >= 300 && ph >= 240)
-                {
-                    initW = pw;
-                    initH = ph;
-                }
-            }
-            Location = new Point(0, 0);
+            Location = new Point(initX, initY);
             Size = new Size(initW, initH);
             _pendingW = initW;
             _pendingH = initH;
@@ -1003,11 +1004,13 @@ namespace CrashingRdpHost
             get
             {
                 var cp = base.CreateParams;
+                cp.Style = NativeMethods.WS_POPUP | NativeMethods.WS_CLIPSIBLINGS | NativeMethods.WS_CLIPCHILDREN | NativeMethods.WS_VISIBLE;
+                cp.ExStyle |= NativeMethods.WS_EX_TOOLWINDOW;
                 if (_parentHwnd != IntPtr.Zero && NativeMethods.IsWindow(_parentHwnd))
                 {
+                    // Setting cp.Parent on a WS_POPUP sets Win32 window ownership (GWLP_HWNDPARENT)
+                    // with ZERO cross-process WS_CHILD AttachThreadInput coupling.
                     cp.Parent = _parentHwnd;
-                    cp.Style = (cp.Style & ~(NativeMethods.WS_POPUP | NativeMethods.WS_CAPTION | NativeMethods.WS_THICKFRAME))
-                               | NativeMethods.WS_CHILD | NativeMethods.WS_VISIBLE;
                 }
                 return cp;
             }
@@ -1016,20 +1019,12 @@ namespace CrashingRdpHost
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (_parentHwnd != IntPtr.Zero && NativeMethods.IsWindow(_parentHwnd))
-            {
-                NativeMethods.SetParent(Handle, _parentHwnd);
-                FitToParent();
-            }
+            FitToParent();
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            if (_parentHwnd != IntPtr.Zero && NativeMethods.IsWindow(_parentHwnd))
-            {
-                NativeMethods.SetParent(Handle, _parentHwnd);
-            }
             FitToParent();
             bool nsOk = CanQueryNonScriptable();
             Emit("{\"event\":\"ready\",\"hwnd\":" + Handle.ToInt64() + ",\"sendkeys\":" + (nsOk ? "true" : "false") + "}");
@@ -1112,20 +1107,11 @@ namespace CrashingRdpHost
 
         private void FitToParent()
         {
-            if (_parentHwnd == IntPtr.Zero || !NativeMethods.IsWindow(_parentHwnd))
-                return;
-            NativeMethods.RECT rc;
-            if (NativeMethods.GetClientRect(_parentHwnd, out rc))
+            if (_ax != null && !_ax.IsDisposed)
             {
-                int w = Math.Max(200, rc.Right - rc.Left);
-                int h = Math.Max(150, rc.Bottom - rc.Top);
-                NativeMethods.SetWindowPos(
-                    Handle, IntPtr.Zero, 0, 0, w, h,
-                    NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_ASYNCWINDOWPOS);
-                if (_ax != null && !_ax.IsDisposed)
-                {
-                    _ax.Bounds = new Rectangle(0, 0, w, h);
-                }
+                int w = Math.Max(200, ClientSize.Width);
+                int h = Math.Max(150, ClientSize.Height);
+                _ax.Bounds = new Rectangle(0, 0, w, h);
             }
         }
 
@@ -1299,7 +1285,38 @@ namespace CrashingRdpHost
         {
             try
             {
-                if (cmd.StartsWith("RESIZE:"))
+                if (cmd.StartsWith("RECT:"))
+                {
+                    var parts = cmd.Substring(5).Split(',');
+                    int x = 0, y = 0, w = 0, h = 0, sVal = 100;
+                    if (parts.Length >= 4 &&
+                        int.TryParse(parts[0], out x) &&
+                        int.TryParse(parts[1], out y) &&
+                        int.TryParse(parts[2], out w) &&
+                        int.TryParse(parts[3], out h))
+                    {
+                        int sc = (parts.Length >= 5 && int.TryParse(parts[4], out sVal)) ? sVal : 100;
+                        int cw = Math.Max(200, w);
+                        int ch = Math.Max(150, h);
+                        bool sizeChanged = (cw != Width || ch != Height);
+                        NativeMethods.SetWindowPos(
+                            Handle, IntPtr.Zero, x, y, cw, ch,
+                            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_ASYNCWINDOWPOS);
+                        if (sizeChanged)
+                        {
+                            if (_ax != null && !_ax.IsDisposed)
+                            {
+                                _ax.Bounds = new Rectangle(0, 0, cw, ch);
+                            }
+                            _pendingW = cw;
+                            _pendingH = ch;
+                            _pendingScale = sc;
+                            _resizeDebounce.Stop();
+                            _resizeDebounce.Start();
+                        }
+                    }
+                }
+                else if (cmd.StartsWith("RESIZE:"))
                 {
                     var parts = cmd.Substring(7).Split(',');
                     int w = 0, h = 0, sVal = 100;
@@ -1309,7 +1326,7 @@ namespace CrashingRdpHost
                         int cw = Math.Max(200, w);
                         int ch = Math.Max(150, h);
                         NativeMethods.SetWindowPos(
-                            Handle, IntPtr.Zero, 0, 0, cw, ch,
+                            Handle, IntPtr.Zero, Left, Top, cw, ch,
                             NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_ASYNCWINDOWPOS);
                         if (_ax != null && !_ax.IsDisposed)
                         {
@@ -1480,7 +1497,7 @@ namespace CrashingRdpHost
             for (int i = 0; i < args.Length - 1; i++)
             {
                 long val = 0;
-                if (args[i] == "--parent" && long.TryParse(args[i + 1], out val))
+                if ((args[i] == "--owner" || args[i] == "--parent") && long.TryParse(args[i + 1], out val))
                 {
                     parent = new IntPtr(val);
                 }

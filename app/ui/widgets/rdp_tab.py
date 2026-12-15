@@ -210,6 +210,7 @@ class EmbeddedRdpTab(QWidget):
     search_requested = Signal(str)
     credentials_updated = Signal(str)
     rename_requested = Signal(str)
+    session_closed = Signal(str)
     _host_event = Signal(dict)
 
     def __init__(self, conn: ServerConnection, store: ConnectionStore, parent=None) -> None:
@@ -218,7 +219,7 @@ class EmbeddedRdpTab(QWidget):
         self.store = store
         self._proc: Optional[subprocess.Popen] = None
         self._cmd_queue: Optional[queue.Queue[Optional[str]]] = None
-        self._last_sent_size: tuple[int, int, int] = (0, 0, 0)
+        self._last_sent_rect: tuple[int, int, int, int, int] = (0, 0, 0, 0, 0)
         self._last_clip_seq: int = -1
         self._child_hwnd: int = 0
         self._unix_embedded: bool = False
@@ -349,7 +350,6 @@ class EmbeddedRdpTab(QWidget):
         self._body_stack = QStackedWidget()
 
         self.rdp_host = QWidget()
-        self.rdp_host.setAttribute(Qt.WidgetAttribute.WA_NativeWindow, True)
         self.rdp_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._body_stack.addWidget(self.rdp_host)
 
@@ -686,6 +686,26 @@ class EmbeddedRdpTab(QWidget):
         else:
             self._connect_unix()
 
+    def _compute_screen_rect(self) -> tuple[int, int, int, int, int]:
+        """Returns physical screen (x, y, w, h, scale_pct) matching rdp_host on Windows."""
+        dpr = float(self.devicePixelRatioF() or 1.0)
+        scale = _nearest_scale(dpr)
+        w = max(200, int(round(self.rdp_host.width() * dpr)))
+        h = max(150, int(round(self.rdp_host.height() * dpr)))
+        win = self.window()
+        if _IS_WINDOWS and win is not None:
+            try:
+                main_hwnd = int(win.winId())
+                cx0, cy0 = win32gui.ClientToScreen(main_hwnd, (0, 0))
+                rel = self.rdp_host.mapTo(win, QPoint(0, 0))
+                sx = int(round(cx0 + rel.x() * dpr))
+                sy = int(round(cy0 + rel.y() * dpr))
+                return (sx, sy, w, h, scale)
+            except Exception:
+                pass
+        g = self.rdp_host.mapToGlobal(QPoint(0, 0))
+        return (int(round(g.x() * dpr)), int(round(g.y() * dpr)), w, h, scale)
+
     def _connect_windows(self) -> None:
         self._body_stack.setCurrentWidget(self.rdp_host)
         if not _RDP_HOST_EXE.exists():
@@ -711,24 +731,23 @@ class EmbeddedRdpTab(QWidget):
         env["CRDP_DRIVES"] = "1" if self.conn.redirect_drives else "0"
         env["CRDP_SMART_SIZING"] = "1"
 
-        parent_hwnd = int(self.rdp_host.winId())
-        init_w, init_h = 1024, 700
-        try:
-            _, _, cw, ch = win32gui.GetClientRect(parent_hwnd)
-            if cw >= 300 and ch >= 240:
-                init_w, init_h = cw, ch
-        except Exception:
-            pass
+        win = self.window()
+        owner_hwnd = int(win.winId()) if win is not None else int(self.rdp_host.winId())
+        init_x, init_y, init_w, init_h, init_scale = self._compute_screen_rect()
+        if init_w < 300 or init_h < 240:
+            init_w, init_h = 1024, 700
+        env["CRDP_INIT_X"] = str(init_x)
+        env["CRDP_INIT_Y"] = str(init_y)
         env["CRDP_INIT_W"] = str(init_w)
         env["CRDP_INIT_H"] = str(init_h)
-        env["CRDP_INIT_SCALE"] = str(_nearest_scale(self.devicePixelRatioF() or 1.0))
+        env["CRDP_INIT_SCALE"] = str(init_scale)
 
         self._set_state("Conectando...", Colors.WARNING)
         self.store.mark_connected(self.conn.id)
 
         try:
             self._proc = subprocess.Popen(
-                [str(_RDP_HOST_EXE), "--parent", str(parent_hwnd)],
+                [str(_RDP_HOST_EXE), "--owner", str(owner_hwnd)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -738,7 +757,7 @@ class EmbeddedRdpTab(QWidget):
                 env=env,
                 creationflags=_CREATE_NO_WINDOW,
             )
-            self._last_sent_size = (0, 0, 0)
+            self._last_sent_rect = (0, 0, 0, 0, 0)
             q: queue.Queue[Optional[str]] = queue.Queue(maxsize=128)
             self._cmd_queue = q
             threading.Thread(target=self._write_stdin_loop, args=(self._proc, q), daemon=True).start()
@@ -969,6 +988,14 @@ class EmbeddedRdpTab(QWidget):
             reason = int(ev.get("reason") or 0)
             self._stop_host()
             self._set_state("Desconectado", Colors.TEXT_MUTED)
+            # Sign Off inside server (reason 2 = remote logoff, 3 = server ended session, 1 = local close)
+            # closes the RDP tab automatically when a live session had been established.
+            if self._connected_once and reason in (1, 2, 3):
+                QTimer.singleShot(
+                    0,
+                    lambda sid=self.conn.id: self.session_closed.emit(sid) if not self._shutting_down else None,
+                )
+                return
             self._body_stack.setCurrentWidget(self._info_panel)
             self.lbl_info_title.setText(f"Sesión desconectada · {self.conn.name or self.conn.host}")
             if reason not in (1, 2):
@@ -1013,14 +1040,24 @@ class EmbeddedRdpTab(QWidget):
             return
         if _IS_WINDOWS:
             try:
-                parent_hwnd = int(self.rdp_host.winId())
-                _, _, w, h = win32gui.GetClientRect(parent_hwnd)
-                if w > 80 and h > 80:
-                    scale = _nearest_scale(self.devicePixelRatioF() or 1.0)
-                    sig = (w, h, scale)
-                    if sig != self._last_sent_size:
-                        self._last_sent_size = sig
-                        self._send_cmd(f"RESIZE:{w},{h},{scale}")
+                sig = self._compute_screen_rect()
+                sx, sy, sw, sh, _scale = sig
+                if sw > 80 and sh > 80 and sig != self._last_sent_rect:
+                    self._last_sent_rect = sig
+                    if self._child_hwnd:
+                        try:
+                            ctypes.windll.user32.SetWindowPos(
+                                ctypes.c_void_p(self._child_hwnd),
+                                None,
+                                sx,
+                                sy,
+                                sw,
+                                sh,
+                                0x0004 | 0x0010 | 0x4000,
+                            )
+                        except Exception:
+                            pass
+                    self._send_cmd(f"RECT:{sx},{sy},{sw},{sh},{_scale}")
             except Exception:
                 pass
         elif self._unix_embedded:
@@ -1036,7 +1073,7 @@ class EmbeddedRdpTab(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        self._last_sent_size = (0, 0, 0)
+        self._last_sent_rect = (0, 0, 0, 0, 0)
         self._resize_sync_timer.start()
 
     def set_ax_visible(self, visible: bool) -> None:
@@ -1052,18 +1089,18 @@ class EmbeddedRdpTab(QWidget):
         if not self._proc or self._proc.poll() is not None:
             return
         if _IS_WINDOWS:
-            # ShowWindowAsync NEVER blocks Qt's GUI thread (prevents cross-process SendMessage deadlock!)
+            # ShowWindowAsync NEVER blocks Qt's GUI thread (SW_SHOWNA=8 avoids focus tug-of-war)
             if self._child_hwnd:
                 try:
                     ctypes.windll.user32.ShowWindowAsync(
                         ctypes.c_void_p(self._child_hwnd),
-                        win32con.SW_SHOW if visible else win32con.SW_HIDE,
+                        8 if visible else win32con.SW_HIDE,
                     )
                 except Exception:
                     pass
             self._send_cmd("SHOW" if visible else "HIDE")
         if visible:
-            self._last_sent_size = (0, 0, 0)
+            self._last_sent_rect = (0, 0, 0, 0, 0)
             self._resize_sync_timer.start()
 
     def capture_thumbnail(self, manual: bool = False) -> bool:
@@ -1107,8 +1144,13 @@ class EmbeddedRdpTab(QWidget):
 
     def _prompt_credentials(self, reason: str) -> bool:
         self.release_remote_keyboard()
+        was_ax = bool(self._child_hwnd) and self.isVisible()
+        if was_ax:
+            self.set_ax_visible(False)
         dlg = _QuickCredentialsDialog(self.conn, reason=reason, parent=self)
         if not dlg.exec():
+            if was_ax and self._proc and self._proc.poll() is None:
+                self.set_ax_visible(True)
             return False
         self.conn.username = dlg.ed_user.text().strip()
         self.conn.domain = ""
@@ -1272,7 +1314,7 @@ class EmbeddedRdpTab(QWidget):
                 self._thumb_timer.start()
             if _IS_WINDOWS:
                 self._send_cmd("RESUME_HOOKS")
-                self._last_sent_size = (0, 0, 0)
+                self._last_sent_rect = (0, 0, 0, 0, 0)
                 self._resize_sync_timer.start()
 
     def shutdown(self) -> Optional[subprocess.Popen]:

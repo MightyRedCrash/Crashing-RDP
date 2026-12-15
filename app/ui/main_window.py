@@ -694,6 +694,8 @@ class MainWindow(QMainWindow):
     def moveEvent(self, event) -> None:
         super().moveEvent(event)
         self._capture_normal_geometry()
+        if not self.isMinimized():
+            self._sync_active_rdp_size()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -724,6 +726,7 @@ class MainWindow(QMainWindow):
                     self.status_board_view.poll_now()
                     self.status_board_view._sync_timer()
                 self._sync_window_translucency()
+                QTimer.singleShot(40, self._sync_active_rdp_size)
 
     def eventFilter(self, obj, event):
         try:
@@ -985,6 +988,11 @@ class MainWindow(QMainWindow):
         tab.search_requested.connect(self._open_search_for)
         tab.credentials_updated.connect(lambda _sid: self._sync_all_views())
         tab.rename_requested.connect(self._rename_server)
+        tab.session_closed.connect(
+            lambda _sid, t=tab: QTimer.singleShot(
+                0, lambda tab_ref=t: self._close_workspace_tab(self.workspace_tabs.indexOf(tab_ref))
+            )
+        )
 
         idx = self.workspace_tabs.addTab(
             tab,

@@ -76,6 +76,9 @@ def _install_diagnostic_logger() -> logging.Logger:
             QtCore.QtMsgType.QtFatalMsg,
             QtCore.QtMsgType.QtWarningMsg,
         ):
+            msg_low = str(message).lower()
+            if "fromiccprofile" in msg_low or "obtain clipboard" in msg_low:
+                return
             logger.warning("Qt[%s]: %s", getattr(mode, "name", mode), message)
 
     try:
@@ -104,6 +107,7 @@ def main() -> int:
         except Exception:
             pass
     else:
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings, True)
         QApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
         )
@@ -127,7 +131,7 @@ def main() -> int:
         window.show()
     window._apply_themed_window_icon()
     code = app.exec()
-    wait_retired_workers(400)
+    wait_retired_workers(800)
     return code
 
 
