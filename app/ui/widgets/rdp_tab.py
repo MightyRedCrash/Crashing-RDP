@@ -1298,24 +1298,38 @@ class EmbeddedRdpTab(QWidget):
             pass
 
     def suspend_for_background(self) -> None:
-        """Unloads Win32 hooks and pauses timers while main window is minimized or inactive."""
+        """Hides owned RdpHost overlay, unloads Win32 hooks, and pauses timers while minimized."""
         self.release_remote_keyboard()
         self._thumb_timer.stop()
         self._clip_poll_timer.stop()
         if _IS_WINDOWS:
-            self._send_cmd("SUSPEND_HOOKS")
+            if self._child_hwnd:
+                try:
+                    ctypes.windll.user32.ShowWindowAsync(
+                        ctypes.c_void_p(self._child_hwnd),
+                        win32con.SW_HIDE,
+                    )
+                except Exception:
+                    pass
+            self._send_cmd("HIDE")
 
     def resume_from_background(self, is_active_tab: bool) -> None:
-        """Restores timers and hooks cleanly when main window is restored/activated."""
+        """Restores owned RdpHost overlay, timers, and hooks cleanly when restored from minimized."""
         if not self._clip_poll_timer.isActive():
             self._clip_poll_timer.start()
-        if is_active_tab and self._connected:
-            if not self._thumb_timer.isActive():
-                self._thumb_timer.start()
-            if _IS_WINDOWS:
-                self._send_cmd("RESUME_HOOKS")
-                self._last_sent_rect = (0, 0, 0, 0, 0)
-                self._resize_sync_timer.start()
+        if is_active_tab:
+            if self._proc and self._proc.poll() is None:
+                self.set_ax_visible(True)
+                if self._connected and _IS_WINDOWS:
+                    self._send_cmd("RESUME_HOOKS")
+        elif _IS_WINDOWS and self._child_hwnd:
+            try:
+                ctypes.windll.user32.ShowWindowAsync(
+                    ctypes.c_void_p(self._child_hwnd),
+                    win32con.SW_HIDE,
+                )
+            except Exception:
+                pass
 
     def shutdown(self) -> Optional[subprocess.Popen]:
         self._shutting_down = True
