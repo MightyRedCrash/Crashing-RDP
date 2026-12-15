@@ -297,11 +297,18 @@ class AlertsView(QWidget):
         self.lbl_title.setTextFormat(Qt.TextFormat.RichText)
         hdr.addWidget(self.lbl_title)
 
-        self.lbl_sub = QLabel("Alertas WhatsApp por Picos (>5s) y Resúmenes Programados")
+        from app.core.i18n import tr
+
+        self.lbl_sub = QLabel(
+            tr(
+                "Alertas WhatsApp por Picos (>5s) y Resúmenes Programados",
+                "WhatsApp Spike Alerts (>5s) & Scheduled Summaries",
+            )
+        )
         self.lbl_sub.setWordWrap(True)
         hdr.addWidget(self.lbl_sub)
 
-        self.lbl_state_badge = QLabel("● Detenido")
+        self.lbl_state_badge = QLabel(tr("● Detenido", "● Stopped"))
         hdr.addWidget(self.lbl_state_badge)
         root.addLayout(hdr)
 
@@ -348,11 +355,11 @@ class AlertsView(QWidget):
         )
         wrow1.addWidget(self.btn_eye)
 
-        self.btn_save = QPushButton("Guardar config")
+        self.btn_save = QPushButton(tr("Guardar config", "Save config"))
         self.btn_save.clicked.connect(self._on_save_config)
         wrow1.addWidget(self.btn_save)
 
-        self.btn_test = QPushButton("Enviar prueba a WhatsApp")
+        self.btn_test = QPushButton(tr("Enviar prueba a WhatsApp", "Send WhatsApp Test"))
         self.btn_test.setObjectName("PrimaryBtn")
         self.btn_test.clicked.connect(self._on_send_test)
         wrow1.addWidget(self.btn_test)
@@ -678,6 +685,36 @@ class AlertsView(QWidget):
                 f"background-color: {Colors.BG_ELEVATED}; color: {Colors.TEXT_SECONDARY}; "
                 f"border: 1px solid {Colors.BORDER_STRONG}; border-radius: 6px; "
                 f"padding: 4px 10px; font-size: 11.5px; font-weight: 600;"
+            )
+
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        self.lbl_sub.setText(
+            tr(
+                "Alertas WhatsApp por Picos (>5s) y Resúmenes Programados",
+                "WhatsApp Spike Alerts (>5s) & Scheduled Summaries",
+            )
+        )
+        if hasattr(self, "btn_save"):
+            self.btn_save.setText(tr("Guardar config", "Save config"))
+        if hasattr(self, "btn_test"):
+            self.btn_test.setText(tr("Enviar prueba a WhatsApp", "Send WhatsApp Test"))
+        if hasattr(self, "btn_add_line"):
+            self.btn_add_line.setText(tr("+ Agregar línea", "+ Add line"))
+        if hasattr(self, "btn_send_summary"):
+            self.btn_send_summary.setText(tr("Enviar resumen ahora", "Send Summary Now"))
+        if hasattr(self, "btn_toggle_mon"):
+            running = bool(getattr(self, "_worker", None) and self._worker.isRunning())
+            self.btn_toggle_mon.setText(
+                tr("Detener monitoreo", "Stop Monitoring")
+                if running
+                else tr("Iniciar monitoreo", "Start Monitoring")
+            )
+        if hasattr(self, "lbl_state_badge"):
+            running = bool(getattr(self, "_worker", None) and self._worker.isRunning())
+            self.lbl_state_badge.setText(
+                tr("● Activo", "● Active") if running else tr("● Detenido", "● Stopped")
             )
 
     def refresh_theme(self) -> None:

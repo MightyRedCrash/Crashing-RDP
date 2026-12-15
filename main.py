@@ -16,7 +16,9 @@ from PySide6 import QtCore  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from app.core.i18n import set_language
 from app.core.paths import app_data_dir
+from app.core.rdp_file_parser import parse_cli_rdp_target
 from app.core.settings import AppSettings
 from app.core.storage import ConnectionStore
 from app.core.thread_utils import wait_retired_workers
@@ -120,11 +122,13 @@ def main() -> int:
     app.setWindowIcon(build_app_icon())
 
     settings = AppSettings()
+    set_language(settings.language)
     apply_theme(app, settings.theme, settings.accent)
     app.setWindowIcon(build_app_icon())
 
     store = ConnectionStore()
-    window = MainWindow(store, settings=settings)
+    initial_rdp_conn = parse_cli_rdp_target(sys.argv)
+    window = MainWindow(store, settings=settings, initial_rdp_conn=initial_rdp_conn)
     if window._restore_maximized:
         window.showMaximized()
     else:

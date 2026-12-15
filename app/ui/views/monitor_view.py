@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import tr
 from app.core.models import DiskMetric, ServerConnection, SystemMetrics, format_net_rate
 from app.core.thread_utils import retire_worker
 from app.services.monitor_service import MonitorWorker
@@ -59,16 +60,18 @@ class MonitorView(QWidget):
         self.timer_ctrl.interval_changed.connect(self._on_interval_changed)
         sl.addWidget(self.timer_ctrl)
 
-        self.btn_monitor = QPushButton("  Monitorear")
+        self.btn_monitor = QPushButton(tr("  Monitorear", "  Start Monitor"))
         self.btn_monitor.setObjectName("PrimaryBtn")
         self.btn_monitor.setIcon(svg_icon("cpu", Colors.ON_ACCENT, 14))
         self.btn_monitor.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_monitor.clicked.connect(self.toggle_monitoring)
         sl.addWidget(self.btn_monitor)
 
-        self.btn_local = QPushButton("Equipo local")
+        self.btn_local = QPushButton(tr("Equipo local", "Local PC"))
         self.btn_local.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_local.setToolTip("Monitorear esta PC local para prueba rápida")
+        self.btn_local.setToolTip(
+            tr("Monitorear esta PC local para prueba rápida", "Monitor this local PC for a quick test")
+        )
         self.btn_local.clicked.connect(self.monitor_localhost)
         sl.addWidget(self.btn_local)
 
@@ -126,14 +129,14 @@ class MonitorView(QWidget):
         cpul = QVBoxLayout(cpu_card)
         cpul.setContentsMargins(16, 14, 16, 14)
         cpul.setSpacing(6)
-        cpu_hdr = QLabel("PROCESADOR (CPU)")
-        cpu_hdr.setObjectName("SectionLabel")
+        self.cpu_hdr = QLabel(tr("PROCESADOR (CPU)", "PROCESSOR (CPU)"))
+        self.cpu_hdr.setObjectName("SectionLabel")
         self.gauge_cpu = DonutGaugeWidget("CPU", Colors.ACCENT)
-        self.lbl_cpu_detail = QLabel("Sin datos")
+        self.lbl_cpu_detail = QLabel(tr("Sin datos", "No data"))
         self.lbl_cpu_detail.setWordWrap(True)
         self.lbl_cpu_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_cpu_detail.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
-        cpul.addWidget(cpu_hdr)
+        cpul.addWidget(self.cpu_hdr)
         cpul.addWidget(self.gauge_cpu)
         cpul.addWidget(self.lbl_cpu_detail)
         gauges_row.addWidget(cpu_card, 1)
@@ -144,13 +147,13 @@ class MonitorView(QWidget):
         raml = QVBoxLayout(ram_card)
         raml.setContentsMargins(16, 14, 16, 14)
         raml.setSpacing(6)
-        ram_hdr = QLabel("MEMORIA RAM")
-        ram_hdr.setObjectName("SectionLabel")
+        self.ram_hdr = QLabel(tr("MEMORIA RAM", "MEMORY (RAM)"))
+        self.ram_hdr.setObjectName("SectionLabel")
         self.gauge_ram = DonutGaugeWidget("RAM", Colors.CYAN)
-        self.lbl_ram_detail = QLabel("Sin datos")
+        self.lbl_ram_detail = QLabel(tr("Sin datos", "No data"))
         self.lbl_ram_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_ram_detail.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
-        raml.addWidget(ram_hdr)
+        raml.addWidget(self.ram_hdr)
         raml.addWidget(self.gauge_ram)
         raml.addWidget(self.lbl_ram_detail)
         gauges_row.addWidget(ram_card, 1)
@@ -364,6 +367,23 @@ class MonitorView(QWidget):
         if self._worker and self._worker.isRunning():
             self._worker.interval_ms = sec * 1000
         self.refresh_interval_changed.emit(sec)
+
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        running = self._worker is not None and self._worker.isRunning()
+        if not running:
+            self.btn_monitor.setText(tr("  Monitorear", "  Start Monitor"))
+        else:
+            self.btn_monitor.setText(tr("  Detener", "  Stop"))
+        self.btn_local.setText(tr("Equipo local", "Local PC"))
+        self.btn_local.setToolTip(
+            tr("Monitorear esta PC local para prueba rápida", "Monitor this local PC for a quick test")
+        )
+        if hasattr(self, "cpu_hdr"):
+            self.cpu_hdr.setText(tr("PROCESADOR (CPU)", "PROCESSOR (CPU)"))
+        if hasattr(self, "ram_hdr"):
+            self.ram_hdr.setText(tr("MEMORIA RAM", "MEMORY (RAM)"))
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")

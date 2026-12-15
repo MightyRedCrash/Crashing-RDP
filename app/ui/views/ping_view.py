@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import tr
 from app.core.models import PingSample, ServerConnection
 from app.core.thread_utils import retire_worker
 from app.services.ping_service import ContinuousPingWorker
@@ -58,6 +59,25 @@ class _StatBox(QFrame):
     def set_status_color(self, color: Optional[str]) -> None:
         self._custom_color = color
         self.lbl_v.setStyleSheet(f"font-size: 20px; font-weight: 700; color: {self._role_color()};")
+
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        self.ed_host.setPlaceholderText(
+            tr("IP o hostname (ej: 8.8.8.8 o 192.168.1.1)", "IP or hostname (e.g. 8.8.8.8 or 192.168.1.1)")
+        )
+        running = self._worker is not None and self._worker.isRunning()
+        if not running:
+            self.btn_toggle.setText(tr("  Iniciar Ping", "  Start Ping"))
+        else:
+            self.btn_toggle.setText(tr("  Detener", "  Stop"))
+        self.btn_clear.setText(tr("Limpiar", "Clear"))
+        self.stat_last.lbl_t.setText(tr("Última latencia", "Last latency"))
+        self.stat_avg.lbl_t.setText(tr("Promedio / Mín / Máx", "Avg / Min / Max"))
+        self.stat_loss.lbl_t.setText(tr("Pérdida de paquetes", "Packet loss"))
+        self.stat_jitter.lbl_t.setText(tr("Jitter (variación)", "Jitter (variance)"))
+        if hasattr(self, "_chart_lbl"):
+            self._chart_lbl.setText(tr("HISTORIAL DE LATENCIA (ms)", "LATENCY HISTORY (ms)"))
 
     def refresh_theme(self) -> None:
         self.lbl_t.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY}; font-weight: 500;")
@@ -101,7 +121,9 @@ class PingView(QWidget):
 
         self.ed_host = QLineEdit()
         self.ed_host.setMinimumWidth(150)
-        self.ed_host.setPlaceholderText("IP o hostname (ej: 8.8.8.8 o 192.168.1.1)")
+        self.ed_host.setPlaceholderText(
+            tr("IP o hostname (ej: 8.8.8.8 o 192.168.1.1)", "IP or hostname (e.g. 8.8.8.8 or 192.168.1.1)")
+        )
         self.ed_host.returnPressed.connect(self.toggle_ping)
         sl.addWidget(self.ed_host)
 
@@ -120,14 +142,14 @@ class PingView(QWidget):
         self.cb_interval.setMinimumWidth(92)
         sl.addWidget(self.cb_interval)
 
-        self.btn_toggle = QPushButton("  Iniciar Ping")
+        self.btn_toggle = QPushButton(tr("  Iniciar Ping", "  Start Ping"))
         self.btn_toggle.setObjectName("PrimaryBtn")
         self.btn_toggle.setIcon(svg_icon("play", "#FFFFFF", 14))
         self.btn_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle.clicked.connect(self.toggle_ping)
         sl.addWidget(self.btn_toggle)
 
-        self.btn_clear = QPushButton("Limpiar")
+        self.btn_clear = QPushButton(tr("Limpiar", "Clear"))
         self.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_clear.clicked.connect(self.reset_stats)
         sl.addWidget(self.btn_clear)
@@ -137,10 +159,10 @@ class PingView(QWidget):
         # KPI Row
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(12)
-        self.stat_last = _StatBox("Última latencia", "cyan")
-        self.stat_avg = _StatBox("Promedio / Mín / Máx", "primary")
-        self.stat_loss = _StatBox("Pérdida de paquetes", "success")
-        self.stat_jitter = _StatBox("Jitter (variación)", "accent")
+        self.stat_last = _StatBox(tr("Última latencia", "Last latency"), "cyan")
+        self.stat_avg = _StatBox(tr("Promedio / Mín / Máx", "Avg / Min / Max"), "primary")
+        self.stat_loss = _StatBox(tr("Pérdida de paquetes", "Packet loss"), "success")
+        self.stat_jitter = _StatBox(tr("Jitter (variación)", "Jitter (variance)"), "accent")
         for w in (self.stat_last, self.stat_avg, self.stat_loss, self.stat_jitter):
             kpi_row.addWidget(w, 1)
         root.addLayout(kpi_row)
@@ -151,9 +173,9 @@ class PingView(QWidget):
         cl = QVBoxLayout(chart_card)
         cl.setContentsMargins(16, 12, 16, 12)
         cl.setSpacing(6)
-        c_lbl = QLabel("HISTORIAL DE LATENCIA (ms)")
-        c_lbl.setObjectName("SectionLabel")
-        cl.addWidget(c_lbl)
+        self._chart_lbl = QLabel(tr("HISTORIAL DE LATENCIA (ms)", "LATENCY HISTORY (ms)"))
+        self._chart_lbl.setObjectName("SectionLabel")
+        cl.addWidget(self._chart_lbl)
         self.sparkline = SparklineWidget(max_points=60, line_color=Colors.CYAN, unit="ms", fixed_max=None)
         self.sparkline.setMinimumHeight(145)
         cl.addWidget(self.sparkline)
@@ -181,6 +203,25 @@ class PingView(QWidget):
             f"border-radius: 8px; font-family: 'Cascadia Mono', 'Consolas', monospace; "
             f"font-size: 12px; color: {Colors.TEXT_PRIMARY}; padding: 8px; }}"
         )
+
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        self.ed_host.setPlaceholderText(
+            tr("IP o hostname (ej: 8.8.8.8 o 192.168.1.1)", "IP or hostname (e.g. 8.8.8.8 or 192.168.1.1)")
+        )
+        running = self._worker is not None and self._worker.isRunning()
+        if not running:
+            self.btn_toggle.setText(tr("  Iniciar Ping", "  Start Ping"))
+        else:
+            self.btn_toggle.setText(tr("  Detener", "  Stop"))
+        self.btn_clear.setText(tr("Limpiar", "Clear"))
+        self.stat_last.lbl_t.setText(tr("Última latencia", "Last latency"))
+        self.stat_avg.lbl_t.setText(tr("Promedio / Mín / Máx", "Avg / Min / Max"))
+        self.stat_loss.lbl_t.setText(tr("Pérdida de paquetes", "Packet loss"))
+        self.stat_jitter.lbl_t.setText(tr("Jitter (variación)", "Jitter (variance)"))
+        if hasattr(self, "_chart_lbl"):
+            self._chart_lbl.setText(tr("HISTORIAL DE LATENCIA (ms)", "LATENCY HISTORY (ms)"))
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")

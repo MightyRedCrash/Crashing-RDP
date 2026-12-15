@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.core.i18n import tr
+
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -48,26 +50,26 @@ class CollapsibleSidebar(QWidget):
         root.setSpacing(3)
 
         self._nav_buttons: dict[str, tuple[QPushButton, str, str]] = {}
-        self._add_nav_button(root, "dashboard", "Conexiones", "monitor")
-        self._add_nav_button(root, "favorites", "Favoritos", "star")
-        self._add_nav_button(root, "status", "Panel de Estado", "layout")
+        self._add_nav_button(root, "dashboard", self._nav_label("dashboard"), "monitor")
+        self._add_nav_button(root, "favorites", self._nav_label("favorites"), "star")
+        self._add_nav_button(root, "status", self._nav_label("status"), "layout")
 
         root.addWidget(self._make_divider())
 
-        self.lbl_srv_section = QLabel("HERRAMIENTAS")
+        self.lbl_srv_section = QLabel(tr("HERRAMIENTAS", "TOOLS"))
         self.lbl_srv_section.setObjectName("SectionLabel")
         self.lbl_srv_section.setContentsMargins(6, 2, 0, 2)
         root.addWidget(self.lbl_srv_section)
 
-        self._add_nav_button(root, "ping", "Ping", "activity")
-        self._add_nav_button(root, "ports", "Puertos", "shield")
-        self._add_nav_button(root, "monitor", "Monitor", "cpu")
-        self._add_nav_button(root, "search", "Búsqueda", "search")
-        self._add_nav_button(root, "alerts", "Crashing-Alerts!", "alert_excl")
+        self._add_nav_button(root, "ping", self._nav_label("ping"), "activity")
+        self._add_nav_button(root, "ports", self._nav_label("ports"), "shield")
+        self._add_nav_button(root, "monitor", self._nav_label("monitor"), "cpu")
+        self._add_nav_button(root, "search", self._nav_label("search"), "search")
+        self._add_nav_button(root, "alerts", self._nav_label("alerts"), "alert_excl")
 
         root.addWidget(self._make_divider())
 
-        self.lbl_fav_section = QLabel("FAVORITOS")
+        self.lbl_fav_section = QLabel(tr("FAVORITOS", "FAVORITES"))
         self.lbl_fav_section.setObjectName("SectionLabel")
         self.lbl_fav_section.setContentsMargins(6, 2, 0, 2)
         root.addWidget(self.lbl_fav_section)
@@ -97,6 +99,28 @@ class CollapsibleSidebar(QWidget):
         line.setFixedHeight(1)
         line.setStyleSheet(f"background-color: {Colors.BORDER_SUBTLE}; margin: 4px 2px;")
         return line
+
+    @staticmethod
+    def _nav_label(key: str) -> str:
+        mapping = {
+            "dashboard": tr("Conexiones", "Connections"),
+            "favorites": tr("Favoritos", "Favorites"),
+            "status": tr("Panel de Estado", "Status Board"),
+            "ping": "Ping",
+            "ports": tr("Puertos", "Ports"),
+            "monitor": "Monitor",
+            "search": tr("Búsqueda", "Search"),
+            "alerts": "Crashing-Alerts!",
+        }
+        return mapping.get(key, key)
+
+    def refresh_language(self) -> None:
+        self.lbl_srv_section.setText(tr("HERRAMIENTAS", "TOOLS"))
+        self.lbl_fav_section.setText(tr("FAVORITOS", "FAVORITES"))
+        for key, (btn, _old_lbl, icon_name) in list(self._nav_buttons.items()):
+            self._nav_buttons[key] = (btn, self._nav_label(key), icon_name)
+        self._apply_expanded_content()
+        self._rebuild_favorites_list()
 
     def _add_nav_button(self, layout: QVBoxLayout, key: str, label: str, icon_name: str) -> None:
         btn = QPushButton(f"  {label}")
@@ -172,7 +196,7 @@ class CollapsibleSidebar(QWidget):
 
         favs = [s for s in self._servers if s.is_favorite]
         if not favs:
-            empty = QLabel("Sin favoritos")
+            empty = QLabel(tr("Sin favoritos", "No favorites"))
             empty.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_MUTED}; padding: 4px 6px;")
             self.fav_layout.addWidget(empty)
         else:

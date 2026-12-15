@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import tr
 from app.core.models import ServerConnection
 from app.core.thread_utils import retire_worker
 from app.services.file_search_service import (
@@ -54,7 +55,7 @@ class FileSearchView(QWidget):
         hdr = QHBoxLayout()
         hdr.setSpacing(8)
 
-        self.lbl_title = QLabel("Búsqueda de Archivos")
+        self.lbl_title = QLabel(tr("Búsqueda de Archivos", "File Search"))
         hdr.addWidget(self.lbl_title)
 
         self.lbl_count = QLabel("")
@@ -64,14 +65,19 @@ class FileSearchView(QWidget):
         hdr.addStretch(1)
 
         # Toggle button on the right to switch displayed & default copied path format (C:\ vs \\host\C$\)
-        self.btn_path_mode = QPushButton(" Ruta: Local (C:\\)")
+        self.btn_path_mode = QPushButton(tr(" Ruta: Local (C:\\)", " Path: Local (C:\\)"))
         self.btn_path_mode.setCheckable(True)
         self.btn_path_mode.setFixedHeight(28)
         self.btn_path_mode.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_path_mode.setToolTip(
-            "Intercalá cómo se muestra la ruta en los resultados:\n"
-            "• Formato Local: C:\\Carpeta\\archivo.pdf\n"
-            "• Formato Remoto (C$): \\\\servidor\\C$\\Carpeta\\archivo.pdf"
+            tr(
+                "Intercalá cómo se muestra la ruta en los resultados:\n"
+                "• Formato Local: C:\\Carpeta\\archivo.pdf\n"
+                "• Formato Remoto (C$): \\\\servidor\\C$\\Carpeta\\archivo.pdf",
+                "Toggle how paths are shown in search results:\n"
+                "• Local format: C:\\Folder\\file.pdf\n"
+                "• Remote format (C$): \\\\server\\C$\\Folder\\file.pdf",
+            )
         )
         self.btn_path_mode.toggled.connect(self._on_path_mode_toggled)
         hdr.addWidget(self.btn_path_mode)
@@ -98,12 +104,17 @@ class FileSearchView(QWidget):
 
         self.ed_query = QLineEdit()
         self.ed_query.setMinimumWidth(160)
-        self.ed_query.setPlaceholderText("Nombre o patrón (ej: factura, *.pdf, Softland, *.log)...")
+        self.ed_query.setPlaceholderText(
+            tr(
+                "Nombre o patrón (ej: factura, *.pdf, Softland, *.log)...",
+                "Name or pattern (e.g. invoice, *.pdf, Softland, *.log)...",
+            )
+        )
         self.ed_query.setClearButtonEnabled(True)
         self.ed_query.returnPressed.connect(self.start_search)
         sl.addWidget(self.ed_query)
 
-        self.btn_search = QPushButton("  Buscar")
+        self.btn_search = QPushButton(tr("  Buscar", "  Search"))
         self.btn_search.setObjectName("PrimaryBtn")
         self.btn_search.setFixedHeight(32)
         self.btn_search.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -151,6 +162,24 @@ class FileSearchView(QWidget):
         self._toast_timer.timeout.connect(lambda: self.lbl_copied.setText(""))
 
         self.refresh_theme()
+
+    def refresh_language(self) -> None:
+        self.lbl_title.setText(tr("Búsqueda de Archivos", "File Search"))
+        if self.btn_path_mode.isChecked():
+            self.btn_path_mode.setText(tr(" Ruta: Remota (C$)", " Path: Remote (C$)"))
+        else:
+            self.btn_path_mode.setText(tr(" Ruta: Local (C:\\)", " Path: Local (C:\\)"))
+        self.ed_query.setPlaceholderText(
+            tr(
+                "Nombre o patrón (ej: factura, *.pdf, Softland, *.log)...",
+                "Name or pattern (e.g. invoice, *.pdf, Softland, *.log)...",
+            )
+        )
+        searching = getattr(self, "_worker", None) is not None and self._worker.isRunning()
+        if not searching:
+            self.btn_search.setText(tr("  Buscar", "  Search"))
+        else:
+            self.btn_search.setText(tr("  Detener", "  Stop"))
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")

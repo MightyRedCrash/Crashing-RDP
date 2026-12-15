@@ -1124,7 +1124,9 @@ class StatusBoardView(QWidget):
         hdr = QHBoxLayout()
         hdr.setSpacing(8)
 
-        self.lbl_title = QLabel("Panel de Estado")
+        from app.core.i18n import tr
+
+        self.lbl_title = QLabel(tr("Panel de Estado", "Status Board"))
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
         hdr.addWidget(self.lbl_title)
 
@@ -1139,17 +1141,20 @@ class StatusBoardView(QWidget):
         self.timer_ctrl.interval_changed.connect(self._on_interval_changed)
         hdr.addWidget(self.timer_ctrl)
 
-        self.btn_rearrange = QPushButton(" Reacomodar")
+        self.btn_rearrange = QPushButton(tr(" Reacomodar", " Rearrange"))
         self.btn_rearrange.setIcon(svg_icon("grid", Colors.TEXT_PRIMARY, 13))
         self.btn_rearrange.setFixedHeight(28)
         self.btn_rearrange.setToolTip(
-            "Restaurar tamaños y reacomodar todos los servidores automáticamente de forma responsiva"
+            tr(
+                "Restaurar tamaños y reacomodar todos los servidores automáticamente de forma responsiva",
+                "Restore sizes and automatically rearrange all server tiles responsively",
+            )
         )
         self.btn_rearrange.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_rearrange.clicked.connect(self.rearrange_responsive)
         hdr.addWidget(self.btn_rearrange)
 
-        self.btn_pin = QPushButton(" Fijar servidores")
+        self.btn_pin = QPushButton(tr(" Fijar servidores", " Pin servers"))
         self.btn_pin.setObjectName("PrimaryBtn")
         self.btn_pin.setIcon(svg_icon("pin", Colors.ON_ACCENT, 13))
         self.btn_pin.setFixedHeight(28)
@@ -1201,6 +1206,19 @@ class StatusBoardView(QWidget):
     def _on_interval_changed(self, sec: int) -> None:
         self._poll_timer.setInterval(sec * 1000)
         self.refresh_interval_changed.emit(sec)
+
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        self.lbl_title.setText(tr("Panel de Estado", "Status Board"))
+        self.btn_rearrange.setText(tr(" Reacomodar", " Rearrange"))
+        self.btn_rearrange.setToolTip(
+            tr(
+                "Restaurar tamaños y reacomodar todos los servidores automáticamente de forma responsiva",
+                "Restore sizes and automatically rearrange all server tiles responsively",
+            )
+        )
+        self.btn_pin.setText(tr(" Fijar servidores", " Pin servers"))
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")

@@ -33,8 +33,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import set_language, tr
+from app.core.models import ServerConnection
 from app.core.settings import AppSettings
 from app.core.storage import ConnectionStore
+from app.core.thread_utils import retire_worker
+from app.core.version import APP_VERSION
+from app.services.app_updater import (
+    CheckUpdateWorker,
+    ReleaseInfo,
+    consume_pending_update_summary,
+)
+from app.services.default_rdp_app import (
+    is_default_rdp_app,
+    open_windows_default_apps,
+    register_as_default_rdp_app,
+    unregister_default_rdp_app,
+)
 from app.services.rdp_launcher import launch_native_rdp
 from app.ui.theme import Colors, apply_theme, build_app_icon, save_themed_ico, svg_icon
 from app.ui.views.alerts_view import AlertsView
@@ -50,6 +65,7 @@ from app.ui.widgets.rdp_tab import EmbeddedRdpTab
 from app.ui.widgets.server_dialog import ServerDialog
 from app.ui.widgets.sidebar import CollapsibleSidebar
 from app.ui.widgets.titlebar import AntigravityTitleBar
+from app.ui.widgets.update_dialog import PostUpdateSummaryDialog, UpdateDialog
 from app.ui.widgets.user_guide_dialog import UserGuideDialog
 
 
@@ -69,13 +85,21 @@ _LOG = logging.getLogger("crashing_rdp")
 class MainWindow(QMainWindow):
     """Frameless Antigravity-inspired desktop window with Tab 0 (Inicio) + RDP tabs."""
 
-    def __init__(self, store: ConnectionStore, settings: Optional[AppSettings] = None) -> None:
+    def __init__(
+        self,
+        store: ConnectionStore,
+        settings: Optional[AppSettings] = None,
+        initial_rdp_conn: Optional[ServerConnection] = None,
+    ) -> None:
         super().__init__()
         self.store = store
         self.settings = settings or AppSettings()
         self._selected_server_id: Optional[str] = None
         self._rdp_tabs: dict[str, EmbeddedRdpTab] = {}
         self._retiring_rdp_tabs: list[QWidget] = []
+        self._update_check_worker: Optional[CheckUpdateWorker] = None
+        self._manual_update_check = False
+        self._pending_release: Optional[ReleaseInfo] = None
         self._last_home_section = "dashboard"
         self._dashboard_dirty = False
         self._normal_geometry: Optional[list[int]] = None
@@ -112,6 +136,10 @@ class MainWindow(QMainWindow):
         self.titlebar.add_server_clicked.connect(self.open_add_server_dialog)
         self.titlebar.profile_clicked.connect(self.open_profile_transfer)
         self.titlebar.guide_clicked.connect(self.open_user_guide)
+        self.titlebar.check_updates_clicked.connect(lambda: self.check_for_app_updates(manual=True))
+        self.titlebar.update_pill_clicked.connect(self._on_update_pill_clicked)
+        self.titlebar.default_rdp_clicked.connect(self.manage_default_rdp_app)
+        self.titlebar.language_changed.connect(self._on_language_changed)
         self.titlebar.theme_changed.connect(self._on_theme_changed)
         self.titlebar.accent_changed.connect(self._on_accent_changed)
         self.titlebar.minimize_clicked.connect(self.showMinimized)
@@ -186,7 +214,7 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.addTab(
             self.home_stack,
             svg_icon("grid", Colors.ACCENT, 14),
-            " Inicio",
+            tr(" Inicio", " Home"),
         )
         # Pin Tab 0 (Inicio) so it cannot be closed
         self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
@@ -231,6 +259,16 @@ class MainWindow(QMainWindow):
         self._startup_wu_timer.setSingleShot(True)
         self._startup_wu_timer.timeout.connect(self.dashboard_view.check_all_updates)
         self._startup_wu_timer.start(1200)
+
+        QTimer.singleShot(550, self._show_post_update_summary_if_any)
+
+        self._startup_app_update_timer = QTimer(self)
+        self._startup_app_update_timer.setSingleShot(True)
+        self._startup_app_update_timer.timeout.connect(lambda: self.check_for_app_updates(manual=False))
+        self._startup_app_update_timer.start(2400)
+
+        if initial_rdp_conn is not None:
+            QTimer.singleShot(280, lambda c=initial_rdp_conn: self._open_external_rdp_target(c))
 
     def nativeEvent(self, eventType, message):
         """Enables native Windows edge & corner resizing on the frameless window."""
@@ -623,6 +661,164 @@ class MainWindow(QMainWindow):
 
         threading.Thread(target=_sync_shortcuts, args=(ico_path, base_dir, gen), daemon=True).start()
 
+    def _show_post_update_summary_if_any(self) -> None:
+        summary = consume_pending_update_summary(self.settings.base_dir)
+        if not summary:
+            return
+        dlg = PostUpdateSummaryDialog(summary, parent=self)
+        dlg.exec()
+
+    def check_for_app_updates(self, manual: bool = False) -> None:
+        if self._update_check_worker is not None and self._update_check_worker.isRunning():
+            return
+        self._manual_update_check = bool(manual)
+        wk = CheckUpdateWorker(current_version=APP_VERSION, parent=self)
+        self._update_check_worker = wk
+        wk.update_found.connect(self._on_app_update_found)
+        wk.up_to_date.connect(self._on_app_up_to_date)
+        wk.check_failed.connect(self._on_app_update_check_failed)
+        wk.start()
+
+    def _on_language_changed(self, lang: str) -> None:
+        normalized = set_language(lang)
+        self.settings.set_language(normalized)
+        self.titlebar.refresh_language()
+        self.workspace_tabs.setTabText(0, tr(" Inicio", " Home"))
+        for view in (
+            self.sidebar,
+            self.dashboard_view,
+            self.status_board_view,
+            self.ping_view,
+            self.ports_view,
+            self.monitor_view,
+            self.search_view,
+            self.alerts_view,
+        ):
+            if hasattr(view, "refresh_language"):
+                try:
+                    view.refresh_language()
+                except Exception:
+                    pass
+
+    def _on_update_pill_clicked(self) -> None:
+        if self._pending_release is not None:
+            self._open_update_dialog(self._pending_release)
+        else:
+            self.check_for_app_updates(manual=True)
+
+    def _open_update_dialog(self, release: ReleaseInfo) -> None:
+        def _skip_and_hide(ver: str) -> None:
+            self.settings.set_skip_update_version(ver)
+            self.titlebar.hide_update_pill()
+
+        dlg = UpdateDialog(
+            release=release,
+            current_version=APP_VERSION,
+            data_dir=self.settings.base_dir,
+            on_skip=_skip_and_hide,
+            parent=self,
+        )
+        dlg.restart_requested.connect(self.close)
+        dlg.exec()
+        dlg.deleteLater()
+
+    def _on_app_update_found(self, release: ReleaseInfo) -> None:
+        if not self._manual_update_check and self.settings.skip_update_version == release.version:
+            return
+        self._pending_release = release
+        self.titlebar.show_update_pill(release.version)
+        if self._manual_update_check:
+            self._open_update_dialog(release)
+
+    def _on_app_up_to_date(self, current_ver: str) -> None:
+        self._pending_release = None
+        self.titlebar.hide_update_pill()
+        if self._manual_update_check:
+            QMessageBox.information(
+                self,
+                tr("Sin actualizaciones pendientes", "Up to date"),
+                tr(
+                    f"Ya estás usando la última versión de Crashing-RDP (v{current_ver}).",
+                    f"You are already running the latest version of Crashing-RDP (v{current_ver}).",
+                ),
+            )
+
+    def _on_app_update_check_failed(self, err: str) -> None:
+        if self._manual_update_check:
+            QMessageBox.warning(
+                self,
+                tr("No se pudo comprobar actualizaciones", "Update check failed"),
+                tr(
+                    f"No se pudo consultar el repositorio de GitHub:\n{err}",
+                    f"Could not query the GitHub repository:\n{err}",
+                ),
+            )
+
+    def manage_default_rdp_app(self) -> None:
+        is_def, status_msg = is_default_rdp_app()
+        if is_def:
+            ans = QMessageBox.question(
+                self,
+                tr("Aplicación RDP predeterminada", "Default RDP Application"),
+                tr(
+                    f"{status_msg}\n\n"
+                    "¿Querés abrir Configuración de Windows para revisar las asociaciones "
+                    "o restaurar mstsc.exe (Escritorio remoto de Windows)?\n\n"
+                    "• Sí = Restaurar mstsc.exe\n• No = Mantener Crashing-RDP",
+                    f"{status_msg}\n\n"
+                    "Do you want to restore Windows Remote Desktop (mstsc.exe) "
+                    "as the default handler?\n\n"
+                    "• Yes = Restore mstsc.exe\n• No = Keep Crashing-RDP",
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                ok, msg = unregister_default_rdp_app()
+                QMessageBox.information(
+                    self,
+                    tr("Asociación RDP", "RDP Association"),
+                    msg if ok else tr(f"Aviso: {msg}", f"Notice: {msg}"),
+                )
+            return
+
+        ans = QMessageBox.question(
+            self,
+            tr("Establecer como aplicación RDP predeterminada", "Set as Default RDP Application"),
+            tr(
+                "¿Querés configurar Crashing-RDP como la aplicación RDP predeterminada del sistema?\n\n"
+                "• Al abrir archivos .rdp o enlaces rdp:// se abrirán directamente en una pestaña de Crashing-RDP.\n"
+                "• Windows solicitará permisos de administrador (UAC) para registrar la aplicación en el sistema.",
+                "Do you want to set Crashing-RDP as the default system RDP application?\n\n"
+                "• Opening .rdp files or rdp:// links will launch directly inside a Crashing-RDP tab.\n"
+                "• Windows will ask for administrator permission (UAC) to register the app system-wide.",
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+
+        ok, needs_confirm, detail = register_as_default_rdp_app(elevate=True)
+        if not ok:
+            QMessageBox.warning(self, tr("No se pudo registrar", "Registration failed"), detail)
+            return
+        if needs_confirm:
+            open_ans = QMessageBox.question(
+                self,
+                tr("Confirmar en Windows", "Confirm in Windows"),
+                tr(
+                    f"{detail}\n\n¿Querés abrir ahora 'Aplicaciones predeterminadas' de Windows para elegir Crashing-RDP en .rdp?",
+                    f"{detail}\n\nOpen Windows 'Default apps' now to select Crashing-RDP for .rdp files?",
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if open_ans == QMessageBox.StandardButton.Yes:
+                open_windows_default_apps()
+        else:
+            QMessageBox.information(self, tr("Aplicación RDP predeterminada", "Default RDP Application"), detail)
+
     def open_user_guide(self) -> None:
         dlg = UserGuideDialog(self)
         dlg.show()
@@ -971,7 +1167,21 @@ class MainWindow(QMainWindow):
             return
         self._selected_server_id = conn.id
         self.sidebar.select_server(conn.id)
+        self._open_rdp_tab_for_connection(conn)
 
+    def _open_external_rdp_target(self, target: ServerConnection) -> None:
+        t_host = (target.host or "").strip().lower()
+        t_port = int(target.port or 3389)
+        matched = next(
+            (c for c in self.store.all() if (c.host or "").strip().lower() == t_host and int(c.port or 3389) == t_port),
+            None,
+        )
+        if matched is not None:
+            self._connect_rdp(matched.id)
+            return
+        self._open_rdp_tab_for_connection(target)
+
+    def _open_rdp_tab_for_connection(self, conn: ServerConnection) -> None:
         # If tab already open for this server, focus it
         existing = self._rdp_tabs.get(conn.id)
         if existing is not None:
@@ -1118,7 +1328,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         import warnings
-        for tmr_attr in ("_startup_ping_timer", "_startup_wu_timer", "_translucency_timer", "_icon_sync_timer"):
+        for tmr_attr in (
+            "_startup_ping_timer",
+            "_startup_wu_timer",
+            "_startup_app_update_timer",
+            "_translucency_timer",
+            "_icon_sync_timer",
+        ):
             tmr = getattr(self, tmr_attr, None)
             if tmr is not None:
                 tmr.stop()
@@ -1143,6 +1359,14 @@ class MainWindow(QMainWindow):
         except RuntimeError:
             pass
         self.dashboard_view.stop_status_checks()
+        if self._update_check_worker is not None:
+            retire_worker(
+                self._update_check_worker,
+                self._update_check_worker.update_found,
+                self._update_check_worker.up_to_date,
+                self._update_check_worker.check_failed,
+            )
+            self._update_check_worker = None
         self.status_board_view.stop_polling()
         self.ping_view.stop_ping()
         self.ports_view.stop_scan()

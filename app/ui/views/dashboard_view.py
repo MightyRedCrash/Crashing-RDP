@@ -66,7 +66,9 @@ class DashboardView(QWidget):
         # Responsive header row (title + filter pills + batch check buttons)
         header_row = WrapFlowLayout(None, margin=0, h_spacing=8, v_spacing=6)
 
-        self.lbl_title = QLabel("Conexiones")
+        from app.core.i18n import tr
+
+        self.lbl_title = QLabel(tr("Conexiones", "Connections"))
         self.lbl_title.setStyleSheet(
             f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};"
         )
@@ -77,12 +79,17 @@ class DashboardView(QWidget):
         self.filter_bar = WrapFlowLayout(self.filter_host, margin=0, h_spacing=6, v_spacing=4)
         header_row.addWidget(self.filter_host)
 
-        self.btn_check_updates_all = QPushButton(" Chequear Updates")
+        self.btn_check_updates_all = QPushButton(tr(" Chequear Updates", " Check Updates"))
         self.btn_check_updates_all.setObjectName("PillBtn")
         self.btn_check_updates_all.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.btn_check_updates_all.setFixedHeight(28)
         self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
-        self.btn_check_updates_all.setToolTip("Chequear Windows Update en todas las conexiones visibles en pantalla")
+        self.btn_check_updates_all.setToolTip(
+            tr(
+                "Chequear Windows Update en todas las conexiones visibles en pantalla",
+                "Check Windows Update status across all visible servers",
+            )
+        )
         self.btn_check_updates_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_check_updates_all.clicked.connect(self.check_visible_updates)
         header_row.addWidget(self.btn_check_updates_all)
@@ -91,7 +98,7 @@ class DashboardView(QWidget):
         self.btn_ping_all.setObjectName("IconBtn")
         self.btn_ping_all.setFixedSize(28, 28)
         self.btn_ping_all.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 15))
-        self.btn_ping_all.setToolTip("Comprobar estado online")
+        self.btn_ping_all.setToolTip(tr("Comprobar estado online", "Check online status"))
         self.btn_ping_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_ping_all.clicked.connect(self.check_all_statuses)
         header_row.addWidget(self.btn_ping_all)
@@ -114,6 +121,21 @@ class DashboardView(QWidget):
         self.scroll.setWidget(self.grid_host)
         root.addWidget(self.scroll, 1)
 
+    def refresh_language(self) -> None:
+        from app.core.i18n import tr
+
+        self.lbl_title.setText(
+            tr("Favoritos", "Favorites") if getattr(self, "_favorites_only", False) else tr("Conexiones", "Connections")
+        )
+        self.btn_check_updates_all.setText(tr(" Chequear Updates", " Check Updates"))
+        self.btn_check_updates_all.setToolTip(
+            tr(
+                "Chequear Windows Update en todas las conexiones visibles en pantalla",
+                "Check Windows Update status across all visible servers",
+            )
+        )
+        self.btn_ping_all.setToolTip(tr("Comprobar estado online", "Check online status"))
+
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(
             f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};"
@@ -130,7 +152,11 @@ class DashboardView(QWidget):
 
     def set_favorites_only(self, fav_only: bool) -> None:
         fav_only = bool(fav_only)
-        self.lbl_title.setText("Favoritos" if fav_only else "Conexiones")
+        from app.core.i18n import tr
+
+        self.lbl_title.setText(
+            tr("Favoritos", "Favorites") if fav_only else tr("Conexiones", "Connections")
+        )
         if self._favorites_only == fav_only and (self._cards or self.grid_layout.count() > 0):
             return
         self._favorites_only = fav_only

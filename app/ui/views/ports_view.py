@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import tr
 from app.core.models import PortScanItem, ServerConnection
 from app.core.thread_utils import retire_worker
 from app.services.port_scanner import (
@@ -66,11 +67,11 @@ class PortsView(QWidget):
 
         # Header + mode toggle
         hdr = WrapFlowLayout(None, margin=0, h_spacing=10, v_spacing=6)
-        self.lbl_title = QLabel("Puertos")
+        self.lbl_title = QLabel(tr("Puertos", "Ports"))
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
         hdr.addWidget(self.lbl_title)
 
-        self.btn_compare_mode = QPushButton("  Comparar servidores (2-3)")
+        self.btn_compare_mode = QPushButton(tr("  Comparar servidores (2-3)", "  Compare servers (2-3)"))
         self.btn_compare_mode.setObjectName("PillBtn")
         self.btn_compare_mode.setCheckable(True)
         self.btn_compare_mode.setIcon(svg_icon("server", Colors.ACCENT, 14))
@@ -111,7 +112,7 @@ class PortsView(QWidget):
 
         self.ed_host = QLineEdit()
         self.ed_host.setMinimumWidth(155)
-        self.ed_host.setPlaceholderText("IP o hostname del servidor...")
+        self.ed_host.setPlaceholderText(tr("IP o hostname del servidor...", "Server IP or hostname..."))
         row1.addWidget(self.ed_host)
 
         self.cb_preset = QComboBox()
@@ -122,7 +123,7 @@ class PortsView(QWidget):
         self.cb_preset.setMinimumWidth(145)
         row1.addWidget(self.cb_preset)
 
-        self.btn_scan = QPushButton("  Escanear puertos")
+        self.btn_scan = QPushButton(tr("  Escanear puertos", "  Scan ports"))
         self.btn_scan.setObjectName("PrimaryBtn")
         self.btn_scan.setIcon(svg_icon("shield", "#FFFFFF", 14))
         self.btn_scan.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -244,7 +245,7 @@ class PortsView(QWidget):
         self.ed_cmp_ports.setPlaceholderText("Ej: 22, 80, 135, 443, 445, 3389, 5985-5986")
         ctrl_row.addWidget(self.ed_cmp_ports)
 
-        self.btn_cmp_scan = QPushButton("  Comparar ahora")
+        self.btn_cmp_scan = QPushButton(tr("  Comparar ahora", "  Compare now"))
         self.btn_cmp_scan.setObjectName("PrimaryBtn")
         self.btn_cmp_scan.setIcon(svg_icon("shield", "#FFFFFF", 14))
         self.btn_cmp_scan.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -304,6 +305,19 @@ class PortsView(QWidget):
         self.btn_compare_mode.setProperty("active", "true" if checked else "false")
         self.btn_compare_mode.style().unpolish(self.btn_compare_mode)
         self.btn_compare_mode.style().polish(self.btn_compare_mode)
+
+    def refresh_language(self) -> None:
+        self.lbl_title.setText(tr("Puertos", "Ports"))
+        self.btn_compare_mode.setText(tr("  Comparar servidores (2-3)", "  Compare servers (2-3)"))
+        self.ed_host.setPlaceholderText(tr("IP o hostname del servidor...", "Server IP or hostname..."))
+        if not (self._worker and self._worker.isRunning()):
+            self.btn_scan.setText(tr("  Escanear puertos", "  Scan ports"))
+        else:
+            self.btn_scan.setText(tr("  Detener", "  Stop"))
+        if not (self._compare_worker and self._compare_worker.isRunning()):
+            self.btn_cmp_scan.setText(tr("  Comparar ahora", "  Compare now"))
+        else:
+            self.btn_cmp_scan.setText(tr("  Detener", "  Stop"))
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")

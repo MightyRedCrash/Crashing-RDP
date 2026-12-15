@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
+from app.core.i18n import VALID_LANGUAGES, detect_system_language, normalize_language
 from app.core.paths import app_data_dir
 
 VALID_THEMES = (
@@ -39,6 +40,8 @@ class AppSettings:
         self.window_geometry: Optional[list[int]] = None
         self.window_maximized: bool = False
         self.sidebar_expanded: bool = True
+        self.skip_update_version: str = ""
+        self.language: str = detect_system_language()
         self.load()
 
     def load(self) -> None:
@@ -62,6 +65,12 @@ class AppSettings:
         self.local_pinned = bool(data.get("local_pinned", False))
         self.window_maximized = bool(data.get("window_maximized", False))
         self.sidebar_expanded = bool(data.get("sidebar_expanded", True))
+        self.skip_update_version = str(data.get("skip_update_version", "") or "").strip()
+        raw_lang = str(data.get("language", "") or "").strip().lower()
+        if raw_lang in VALID_LANGUAGES:
+            self.language = raw_lang
+        else:
+            self.language = detect_system_language()
 
         raw_geom = data.get("window_geometry")
         self.window_geometry = None
@@ -173,6 +182,18 @@ class AppSettings:
         if changed:
             self.save()
 
+    def set_skip_update_version(self, ver: str) -> None:
+        cleaned = str(ver or "").strip()
+        if self.skip_update_version != cleaned:
+            self.skip_update_version = cleaned
+            self.save()
+
+    def set_language(self, lang: str) -> None:
+        cleaned = normalize_language(lang)
+        if self.language != cleaned:
+            self.language = cleaned
+            self.save()
+
     def save(self) -> None:
         payload = {
             "theme": self.theme,
@@ -184,6 +205,8 @@ class AppSettings:
             "window_geometry": self.window_geometry,
             "window_maximized": self.window_maximized,
             "sidebar_expanded": self.sidebar_expanded,
+            "skip_update_version": self.skip_update_version,
+            "language": self.language,
         }
         try:
             tmp = self.path.with_suffix(".tmp")
