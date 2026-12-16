@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.5.7
+# Guía de Usuario — Crashing-RDP Versión 2.5.8
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -22,18 +22,19 @@ Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `
 - **Clic dentro del escritorio remoto**: el indicador cambia a **Remoto**. Al presionar la tecla **Windows** se abre el Menú Inicio del servidor remoto (también soporta `Win+R`, `Win+E`, `Win+D`, `Alt+Tab` y `Ctrl+Shift+Esc`).
 - **Clic fuera del escritorio remoto**: el indicador vuelve a **Local** y todos los atajos regresan inmediatamente a tu computadora.
 
-### Botón Anti-inactividad (`Zz` tachado)
-- Ubicado en la barra superior de cada pestaña RDP.
-- Al activarlo (icono resaltado en verde), envía cada **45 segundos** un micro-movimiento silencioso de **1 píxel** dentro de la sesión remota cuando no estás operando activamente esa ventana.
-- **No afecta tu productividad**: no hace clic, no escribe, no roba foco y no mueve el mouse físico de tu PC local, pero evita el cierre por inactividad de Windows Server / RDS mientras la pestaña siga abierta.
+### Botón Anti-inactividad (`Zz` tachado) y Suspender conexión RDP al minimizar
+- **Anti-inactividad (`Zz` tachado)**: ubicado en la barra superior de cada pestaña RDP. Al activarlo (icono resaltado en verde), envía cada **45 segundos** un micro-movimiento silencioso de **1 píxel** dentro de la sesión remota cuando no estás operando activamente esa ventana. No hace clic, no escribe, no roba foco y no mueve el mouse físico de tu PC local, evitando el cierre por inactividad de Windows Server / RDS mientras la pestaña siga abierta.
+- **Conexiones activas al minimizar (por defecto)**: al minimizar Crashing-RDP a la barra de tareas, las conexiones RDP abiertas siguen activas sin interrupciones (con *Keep-Alive* RDP cada 30s).
+- **Suspender conexión RDP al minimizar (opcional)**: botón ubicado justo al lado de `Zz` tachado. Viene desactivado por defecto; podés activarlo (icono en ámbar) por pestaña si querés pausar únicamente la conexión RDP local al minimizar (nunca suspende el equipo remoto) por estabilidad de red o ahorro de recursos.
 
 ### Controles de la barra de sesión
 1. **Local / Remoto**: indicador y selector manual del destino de teclas especiales.
 2. **Zz tachado**: activa/desactiva el modo anti-inactividad para esa conexión.
-3. **Capturar miniatura**: guarda una vista previa actualizada para la tarjeta de Inicio.
-4. **Bloc de notas compartido**: abre el panel lateral de notas e historial de portapapeles de ese servidor.
-5. **Reconectar**: reinicia la sesión al instante sin bloquear la interfaz.
-6. **Menú `⋮`**: Ping, Puertos, Monitor, Menú Inicio remoto, Ajustar resolución, Pantalla completa, Renombrar alias, Cambiar credenciales, Abrir en `mstsc.exe` externo y Desconectar.
+3. **Suspender conexión RDP al minimizar**: activa/desactiva la suspensión local de la conexión RDP al minimizar la aplicación (sin afectar al equipo remoto).
+4. **Capturar miniatura**: guarda una vista previa actualizada para la tarjeta de Inicio.
+5. **Bloc de notas compartido**: abre el panel lateral de notas e historial de portapapeles de ese servidor.
+6. **Reconectar**: reinicia la sesión al instante sin bloquear la interfaz.
+7. **Menú `⋮`**: Ping, Puertos, Monitor, Menú Inicio remoto, Ajustar resolución, Pantalla completa, Renombrar alias, Cambiar credenciales, Abrir en `mstsc.exe` externo y Desconectar.
 
 ### Chequeo de Windows Update en Conexiones (sin abrir RDP)
 - Cada tarjeta de servidor tiene un botón a la derecha (*Chequear Windows Update*) y una leyenda tipo consola debajo que informa si **tiene actualizaciones pendientes**, **requiere reinicio** o está al día (vía WMI `StdRegProv` + WinRM WUA offline).
@@ -123,7 +124,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 ## 10. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.5.7`
-- **Última fecha de modificación**: `15/12/2026`
-- **Novedades de interfaz**: píldora superior no intrusiva `Reiniciar para actualizar →` / `Restart to Update →` para actualizaciones desde GitHub con resumen post-instalación clasificado (bugs, features y contenidos), soporte bilingüe **Español / English** con autodetección de idioma del sistema, asociación como cliente RDP predeterminado de Windows (`.rdp` y `rdp://` con solicitud UAC), ventana remota sin congelamientos ni pérdida de navegación y cierre automático de pestaña tras **Sign Off**, además de **Crashing-Alerts!** multilínea, chequeo de **Windows Update** en tarjetas y comparador multi-servidor de puertos.
+- **Versión**: `2.5.8`
+- **Última fecha de modificación**: `16/12/2026`
+- **Novedades de interfaz**: continuidad de conexiones RDP sin interrupciones al minimizar por defecto con botón opcional **Suspender conexión RDP al minimizar** junto a `Zz` tachado y *Keep-Alive* RDP corregido (30s), píldora superior no intrusiva `Reiniciar para actualizar →` / `Restart to Update →` para actualizaciones desde GitHub con resumen post-instalación clasificado (bugs, features y contenidos), soporte bilingüe **Español / English** con autodetección de idioma del sistema, asociación como cliente RDP predeterminado de Windows (`.rdp` y `rdp://` con solicitud UAC), ventana remota sin congelamientos ni pérdida de navegación y cierre automático de pestaña tras **Sign Off**, además de **Crashing-Alerts!** multilínea, chequeo de **Windows Update** en tarjetas y comparador multi-servidor de puertos.
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

@@ -575,6 +575,11 @@ _SVG_PATHS: dict[str, str] = {
         '<path d="M15.8 14.8h3.8l-3.8 4.0h3.8" stroke-width="1.5"/>'
         '<line x1="3" y1="21" x2="21" y2="3" stroke-width="2.1"/>'
     ),
+    "minimize_suspend": (
+        '<rect x="3" y="4" width="18" height="14" rx="2"/>'
+        '<path d="M12 8v5"/><polyline points="9.5 11 12 13.5 14.5 11"/>'
+        '<line x1="7" y1="21" x2="17" y2="21"/>'
+    ),
     "tag": '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
     "info": '<circle cx="12" cy="12" r="9.5"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
     "alert_excl": '<line x1="12" y1="3.5" x2="12" y2="14.5" stroke-width="3.2"/><circle cx="12" cy="19.5" r="1.8" fill="currentColor" stroke="none"/>',

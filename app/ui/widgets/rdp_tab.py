@@ -232,6 +232,8 @@ class EmbeddedRdpTab(QWidget):
         self._last_clip_text: str = ""
         self._filter_installed = False
         self._shutting_down = False
+        self._suspended_hidden = False
+        self._offscreen_minimized = False
 
         self._host_event.connect(self._on_host_event)
 
@@ -280,6 +282,16 @@ class EmbeddedRdpTab(QWidget):
         )
         self.btn_keepalive.toggled.connect(self._on_keepalive_toggled)
         bl.addWidget(self.btn_keepalive)
+
+        # Optional "Suspend / hide RDP host on minimize" toggle (disabled by default so minimizing keeps sessions alive)
+        self.btn_suspend_min = QPushButton()
+        self.btn_suspend_min.setObjectName("IconBtn")
+        self.btn_suspend_min.setCheckable(True)
+        self.btn_suspend_min.setChecked(False)
+        self.btn_suspend_min.setFixedSize(26, 26)
+        self.btn_suspend_min.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_suspend_min.toggled.connect(self._on_suspend_min_toggled)
+        bl.addWidget(self.btn_suspend_min)
 
         # Right-side action buttons in exact requested order:
         # [Capturar miniatura] -> [Bloc de notas compartido] -> [Refrescar conexión] -> [Opciones]
@@ -427,6 +439,7 @@ class EmbeddedRdpTab(QWidget):
         self._style_notes_button()
         self._style_kbd_button()
         self._style_keepalive_button()
+        self._style_suspend_min_button()
         self.notes_panel.refresh_theme()
 
     def _style_keepalive_button(self) -> None:
@@ -464,6 +477,32 @@ class EmbeddedRdpTab(QWidget):
             return
         if _IS_WINDOWS:
             self._send_cmd("KEEPALIVE_TICK")
+
+    def _style_suspend_min_button(self) -> None:
+        active = self.btn_suspend_min.isChecked()
+        col = Colors.WARNING if active else Colors.TEXT_SECONDARY
+        self.btn_suspend_min.setIcon(svg_icon("minimize_suspend", col, 14))
+        if active:
+            self.btn_suspend_min.setStyleSheet(
+                f"QPushButton {{ background-color: {Colors.WARNING_SOFT}; "
+                f"border: 1px solid {Colors.WARNING}; border-radius: 6px; padding: 3px; }}"
+            )
+            self.btn_suspend_min.setToolTip(
+                "Suspender conexión RDP al minimizar ACTIVO:\n"
+                "Al minimizar Crashing-RDP, suspende únicamente la vista local de esta conexión RDP "
+                "(nunca suspende el equipo remoto) para ahorrar red o recursos.\n"
+                "Hacé clic para desactivarlo y mantener la conexión RDP sin interrupciones al minimizar."
+            )
+        else:
+            self.btn_suspend_min.setStyleSheet("")
+            self.btn_suspend_min.setToolTip(
+                "Suspender conexión RDP al minimizar (desactivado):\n"
+                "Al minimizar Crashing-RDP, la conexión RDP sigue activa sin interrupciones.\n"
+                "Activalo solo si querés suspender la conexión RDP local al minimizar (nunca suspende el equipo remoto)."
+            )
+
+    def _on_suspend_min_toggled(self, _enabled: bool) -> None:
+        self._style_suspend_min_button()
 
     def update_connection_alias(self, new_name: str) -> None:
         self.conn.name = new_name
@@ -954,7 +993,11 @@ class EmbeddedRdpTab(QWidget):
         kind = ev.get("event", "")
         if kind == "ready":
             self._child_hwnd = int(ev.get("hwnd") or 0)
-            self._sync_size()
+            win = self.window()
+            if win is not None and win.isMinimized():
+                self.suspend_for_background()
+            else:
+                self._sync_size()
         elif kind == "focus_changed":
             self._remote_focused = bool(ev.get("remote"))
             self._style_kbd_button()
@@ -1038,10 +1081,21 @@ class EmbeddedRdpTab(QWidget):
     def _sync_size(self) -> None:
         if self._shutting_down or not self._proc or self._proc.poll() is not None:
             return
+        if not self.isVisible():
+            return
+        win = self.window()
+        if win is not None and win.isMinimized():
+            return
+        if self._offscreen_minimized:
+            self._offscreen_minimized = False
+            if _IS_WINDOWS:
+                self._send_cmd("RESTORE_ONSCREEN")
         if _IS_WINDOWS:
             try:
                 sig = self._compute_screen_rect()
                 sx, sy, sw, sh, _scale = sig
+                if sx <= -20000 or sy <= -20000:
+                    return
                 if sw > 80 and sh > 80 and sig != self._last_sent_rect:
                     self._last_sent_rect = sig
                     if self._child_hwnd:
@@ -1298,28 +1352,62 @@ class EmbeddedRdpTab(QWidget):
             pass
 
     def suspend_for_background(self) -> None:
-        """Hides owned RdpHost overlay, unloads Win32 hooks, and pauses timers while minimized."""
+        """Unloads Win32 hooks and pauses timers while minimized; keeps RDP alive off-screen unless suspend toggle is checked."""
         self.release_remote_keyboard()
         self._thumb_timer.stop()
         self._clip_poll_timer.stop()
-        if _IS_WINDOWS:
-            if self._child_hwnd:
-                try:
-                    ctypes.windll.user32.ShowWindowAsync(
-                        ctypes.c_void_p(self._child_hwnd),
-                        win32con.SW_HIDE,
-                    )
-                except Exception:
-                    pass
-            self._send_cmd("HIDE")
+        if self.btn_suspend_min.isChecked():
+            self._suspended_hidden = True
+            self._offscreen_minimized = False
+            if _IS_WINDOWS:
+                if self._child_hwnd:
+                    try:
+                        ctypes.windll.user32.ShowWindowAsync(
+                            ctypes.c_void_p(self._child_hwnd),
+                            win32con.SW_HIDE,
+                        )
+                    except Exception:
+                        pass
+                self._send_cmd("HIDE")
+        else:
+            self._suspended_hidden = False
+            self._offscreen_minimized = True
+            if _IS_WINDOWS:
+                if self._child_hwnd:
+                    try:
+                        ctypes.windll.user32.SetWindowPos(
+                            ctypes.c_void_p(self._child_hwnd),
+                            None,
+                            -32000,
+                            -32000,
+                            0,
+                            0,
+                            0x0001 | 0x0004 | 0x0010 | 0x4000,
+                        )
+                    except Exception:
+                        pass
+                self._send_cmd("MINIMIZE_OFFSCREEN")
 
     def resume_from_background(self, is_active_tab: bool) -> None:
         """Restores owned RdpHost overlay, timers, and hooks cleanly when restored from minimized."""
         if not self._clip_poll_timer.isActive():
             self._clip_poll_timer.start()
+        was_hidden = self._suspended_hidden
+        was_offscreen = self._offscreen_minimized
+        self._suspended_hidden = False
+        self._offscreen_minimized = False
         if is_active_tab:
             if self._proc and self._proc.poll() is None:
-                self.set_ax_visible(True)
+                if was_hidden:
+                    self.set_ax_visible(True)
+                else:
+                    if was_offscreen and _IS_WINDOWS:
+                        self._send_cmd("RESTORE_ONSCREEN")
+                    if self._connected and not self._thumb_timer.isActive():
+                        self._thumb_timer.start()
+                    self._last_sent_rect = (0, 0, 0, 0, 0)
+                    self._sync_size()
+                    self._resize_sync_timer.start()
                 if self._connected and _IS_WINDOWS:
                     self._send_cmd("RESUME_HOOKS")
         elif _IS_WINDOWS and self._child_hwnd:

@@ -111,8 +111,9 @@ class MainWindow(QMainWindow):
         self._nav_seq: int = 0
         self._icon_sync_gen: int = 0
         self._icon_sync_lock = threading.Lock()
+        self._screen_signal_connected: bool = False
 
-        self.setWindowTitle("Crashing-RDP 2.5.7")
+        self.setWindowTitle("Crashing-RDP 2.5.8")
         self.setWindowIcon(build_app_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
@@ -887,6 +888,14 @@ class MainWindow(QMainWindow):
             g = self.geometry()
             self._normal_geometry = [g.x(), g.y(), g.width(), g.height()]
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._screen_signal_connected:
+            wh = self.windowHandle()
+            if wh is not None:
+                self._screen_signal_connected = True
+                wh.screenChanged.connect(lambda _s: QTimer.singleShot(40, self._sync_active_rdp_size))
+
     def moveEvent(self, event) -> None:
         super().moveEvent(event)
         self._capture_normal_geometry()
@@ -923,6 +932,9 @@ class MainWindow(QMainWindow):
                     self.status_board_view._sync_timer()
                 self._sync_window_translucency()
                 QTimer.singleShot(40, self._sync_active_rdp_size)
+        elif etype == QEvent.Type.ActivationChange:
+            if self.isActiveWindow() and not self.isMinimized():
+                QTimer.singleShot(0, self._sync_active_rdp_size)
 
     def eventFilter(self, obj, event):
         try:

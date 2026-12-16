@@ -15,6 +15,8 @@ namespace CrashingRdpHost
     {
         public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int GWLP_HWNDPARENT = -8;
+        public const uint GW_OWNER = 4;
         public const int WS_CHILD = 0x40000000;
         public const int WS_VISIBLE = 0x10000000;
         public const int WS_POPUP = unchecked((int)0x80000000);
@@ -140,6 +142,22 @@ namespace CrashingRdpHost
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+        private static extern IntPtr SetWindowLong32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        public static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
+        {
+            if (IntPtr.Size == 8)
+                return SetWindowLongPtr64(hWnd, nIndex, dwNewLong);
+            return SetWindowLong32(hWnd, nIndex, dwNewLong);
+        }
 
         [DllImport("user32.dll")]
         public static extern short GetAsyncKeyState(int vKey);
@@ -329,6 +347,9 @@ namespace CrashingRdpHost
         private bool _loggedIn;
         private bool _remoteFocused;
         private bool _quitting;
+        private bool _isOffscreenMinimized;
+        private int _savedX;
+        private int _savedY;
 
         // State tracking for atomic Win / Alt combos over IMsRdpClientNonScriptable::SendKeys
         private bool _remoteWinDown;
@@ -440,6 +461,10 @@ namespace CrashingRdpHost
                 if (_parentHwnd != IntPtr.Zero && !NativeMethods.IsWindow(_parentHwnd))
                 {
                     Close();
+                }
+                else
+                {
+                    BindToOwner();
                 }
             };
             _parentGuard.Start();
@@ -1016,15 +1041,31 @@ namespace CrashingRdpHost
             }
         }
 
+        private void BindToOwner()
+        {
+            if (_parentHwnd == IntPtr.Zero || !IsHandleCreated || !NativeMethods.IsWindow(_parentHwnd))
+                return;
+            try
+            {
+                if (NativeMethods.GetWindow(Handle, NativeMethods.GW_OWNER) != _parentHwnd)
+                {
+                    NativeMethods.SetWindowLongPtr(Handle, NativeMethods.GWLP_HWNDPARENT, _parentHwnd);
+                }
+            }
+            catch { }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            BindToOwner();
             FitToParent();
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            BindToOwner();
             FitToParent();
             bool nsOk = CanQueryNonScriptable();
             Emit("{\"event\":\"ready\",\"hwnd\":" + Handle.ToInt64() + ",\"sendkeys\":" + (nsOk ? "true" : "false") + "}");
@@ -1165,8 +1206,9 @@ namespace CrashingRdpHost
                 adv.DisplayConnectionBar = true;
                 adv.PinConnectionBar = false;
                 adv.EnableAutoReconnect = true;
-                try { adv.MaxReconnectAttempts = 5; } catch { }
-                try { adv.KeepAliveInterval = 1; } catch { }
+                try { adv.MaxReconnectAttempts = 10; } catch { }
+                try { adv.KeepAliveInterval = 30000; } catch { }
+                try { adv.MinutesToIdleTimeout = 0; } catch { }
                 adv.Compress = 1;
                 try { adv.GrabFocusOnConnect = false; } catch { }
 
@@ -1295,6 +1337,10 @@ namespace CrashingRdpHost
                         int.TryParse(parts[2], out w) &&
                         int.TryParse(parts[3], out h))
                     {
+                        if (x <= -20000 || y <= -20000)
+                            return;
+                        _isOffscreenMinimized = false;
+                        BindToOwner();
                         int sc = (parts.Length >= 5 && int.TryParse(parts[4], out sVal)) ? sVal : 100;
                         int cw = Math.Max(200, w);
                         int ch = Math.Max(150, h);
@@ -1347,6 +1393,7 @@ namespace CrashingRdpHost
                 else if (cmd == "SHOW")
                 {
                     Visible = true;
+                    BindToOwner();
                     InstallInputHooks();
                     FitToParent();
                     _resizeDebounce.Stop();
@@ -1362,6 +1409,36 @@ namespace CrashingRdpHost
                 {
                     SetRemoteFocused(false);
                     UninstallInputHooks();
+                }
+                else if (cmd == "MINIMIZE_OFFSCREEN")
+                {
+                    SetRemoteFocused(false);
+                    UninstallInputHooks();
+                    if (!_isOffscreenMinimized && Left > -20000 && Top > -20000)
+                    {
+                        _savedX = Left;
+                        _savedY = Top;
+                    }
+                    _isOffscreenMinimized = true;
+                    NativeMethods.SetWindowPos(
+                        Handle, IntPtr.Zero, -32000, -32000, 0, 0,
+                        NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_ASYNCWINDOWPOS);
+                }
+                else if (cmd == "RESTORE_ONSCREEN")
+                {
+                    BindToOwner();
+                    if (_isOffscreenMinimized)
+                    {
+                        _isOffscreenMinimized = false;
+                        if (_savedX > -20000 && _savedY > -20000)
+                        {
+                            NativeMethods.SetWindowPos(
+                                Handle, IntPtr.Zero, _savedX, _savedY, 0, 0,
+                                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_ASYNCWINDOWPOS);
+                        }
+                    }
+                    if (Visible && _connected && IsOurWindowForeground())
+                        InstallInputHooks();
                 }
                 else if (cmd == "RESUME_HOOKS")
                 {

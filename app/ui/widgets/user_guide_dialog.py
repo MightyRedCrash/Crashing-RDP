@@ -51,11 +51,11 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
   <li>También podés alternar manualmente haciendo clic en el botón <b>Local / Remoto</b> o lanzar el Menú Inicio remoto desde el menú <code>⋮</code>.</li>
 </ul>
 
-<h3>Botón Anti-inactividad (Zz tachado)</h3>
+<h3>Botón Anti-inactividad (Zz tachado) y Suspender conexión RDP al minimizar</h3>
 <ul>
-  <li>En la barra de cada pestaña RDP encontrás el ícono <b>Zz tachado</b>.</li>
-  <li>Al activarlo (se resalta en verde), cada <b>45 segundos</b> envía un micro-movimiento silencioso de <b>1 píxel</b> dentro de la sesión remota cuando no estás operando activamente esa ventana.</li>
-  <li><b>Sin interferencias:</b> no hace clic, no escribe, no roba foco y no mueve tu mouse físico local; solo reinicia el contador de inactividad de Windows Server / RDS mientras la pestaña siga abierta.</li>
+  <li><b>Anti-inactividad (Zz tachado):</b> en la barra de cada pestaña RDP; al activarlo (verde), cada <b>45 segundos</b> envía un micro-movimiento silencioso de <b>1 píxel</b> dentro de la sesión remota cuando no estás operando activamente esa ventana. No hace clic, no escribe, no roba foco y no mueve tu mouse físico local; solo reinicia el contador de inactividad de Windows Server / RDS mientras la pestaña siga abierta.</li>
+  <li><b>Conexión RDP sin interrupciones al minimizar (por defecto):</b> al minimizar Crashing-RDP a la barra de tareas, las conexiones RDP abiertas siguen activas sin interrupciones (con <i>Keep-Alive</i> nativo cada 30s).</li>
+  <li><b>Botón opcional Suspender conexión RDP al minimizar:</b> ubicado justo al lado de <b>Zz tachado</b> (desactivado por defecto). Al activarlo (ámbar), suspende únicamente la conexión RDP local al minimizar la ventana para ahorrar ancho de banda o recursos gráficos, sin suspender jamás el equipo remoto.</li>
 </ul>
 
 <h3>Barra superior de sesión</h3>
@@ -250,7 +250,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
   <li><b>Actualizaciones en barra superior (<code>Reiniciar para actualizar →</code> / <code>Restart to Update →</code>):</b> al iniciar consulta GitHub Releases en segundo plano y, si existe una nueva versión, muestra un botón tipo píldora en la barra superior para descargar y reemplazar el ejecutable conservando <code>data/</code>. Al reiniciar ya actualizado, detalla automáticamente si trajo <b>Correcciones de bugs</b>, <b>Nuevas funciones / Features</b> o <b>Nuevos contenidos</b>.</li>
   <li><b>Idioma bilingüe (Español / English) con autodetección:</b> al iniciarse por primera vez detecta el idioma del sistema operativo (<b>Español</b> si el SO está en español; <b>Inglés</b> en inglés u otros idiomas) y podés cambiarlo en cualquier momento desde <i>Menú de Sistema → Idioma / Language</i>.</li>
   <li><b>Aplicación RDP predeterminada de Windows (<code>.rdp</code> y <code>rdp://</code>):</b> desde el menú superior de sistema podés asociar Crashing-RDP como cliente predeterminado (con solicitud de permisos UAC) para abrir archivos <code>.rdp</code> y enlaces <code>rdp://</code> directamente en una pestaña.</li>
-  <li><b>Cierre automático por Sign Off y estabilidad:</b> al cerrar sesión (Sign Off) dentro de Windows Server se cierra automáticamente la pestaña RDP sin congelar el cambio de herramientas ni restaurar desde minimizado.</li>
+  <li><b>Cierre automático por Sign Off, continuidad al minimizar y estabilidad:</b> al minimizar Crashing-RDP las conexiones RDP siguen activas sin interrupciones por defecto (con opción <b>Suspender conexión RDP al minimizar</b> junto a <i>Zz tachado</i>), al cerrar sesión (Sign Off) dentro de Windows Server se cierra automáticamente la pestaña RDP, y el cambio de herramientas o restauración desde minimizado funciona sin congelamientos.</li>
 </ul>
 """,
     ),

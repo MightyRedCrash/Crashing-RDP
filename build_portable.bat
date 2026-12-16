@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Compilando Crashing-RDP.exe (Version 2.5.7 - Crashing Games) portable...
+echo Compilando Crashing-RDP.exe (Version 2.5.8 - Crashing Games) portable...
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean "Crashing-RDP.spec"
 ) else if exist "..\Crashing-RDP Versión 2.0\.venv\Scripts\python.exe" (
