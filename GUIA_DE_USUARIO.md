@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.5.8
+# Guía de Usuario — Crashing-RDP Versión 2.5.9
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -18,8 +18,13 @@
 ## 2. Conexión RDP y controles avanzados
 Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `RdpHost.exe` (WinForms AxHost sobre `mstscax.dll`) con DPI Per-Monitor V2 y ajuste automático de resolución.
 
+### Pestañas arrastrables y grupos colapsables (estilo Chrome)
+- **Reordenar**: arrastrá cualquier pestaña RDP a la izquierda o derecha de otra para ordenarla a gusto (la pestaña **Inicio** queda fijada siempre primera).
+- **Agrupar**: soltá una pestaña sobre el **centro** de otra pestaña RDP (o sobre una etiqueta de grupo existente) para crear o ampliar un **grupo con color**. También podés usar clic derecho sobre una pestaña → *Agregar a nuevo grupo...* / *Agregar al grupo*.
+- **Minimizar / Expandir grupos**: hacé clic en la etiqueta de color del grupo para contraer o expandir sus pestañas manteniendo vivas las sesiones conectadas; doble clic para renombrar; clic derecho para renombrar, cambiar color, desagrupar o cerrar todo el grupo; arrastrá la etiqueta para mover el grupo entero.
+
 ### Tecla Windows y atajos inteligentes (Local vs Remoto)
-- **Clic dentro del escritorio remoto**: el indicador cambia a **Remoto**. Al presionar la tecla **Windows** se abre el Menú Inicio del servidor remoto (también soporta `Win+R`, `Win+E`, `Win+D`, `Alt+Tab` y `Ctrl+Shift+Esc`).
+- **Enrutamiento nativo (`KeyboardHookMode = 1`)**: al hacer clic dentro del escritorio remoto, `mstscax.dll` enruta de forma nativa la tecla **Windows**, `Win+R`, `Win+E`, `Win+D`, `Alt+Tab` y `Ctrl+Shift+Esc` directamente al servidor conectado, abriendo el Menú Inicio remoto sin trabas.
 - **Clic fuera del escritorio remoto**: el indicador vuelve a **Local** y todos los atajos regresan inmediatamente a tu computadora.
 
 ### Botón Anti-inactividad (`Zz` tachado) y Suspender conexión RDP al minimizar
@@ -124,7 +129,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 ## 10. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.5.8`
-- **Última fecha de modificación**: `16/12/2026`
-- **Novedades de interfaz**: continuidad de conexiones RDP sin interrupciones al minimizar por defecto con botón opcional **Suspender conexión RDP al minimizar** junto a `Zz` tachado y *Keep-Alive* RDP corregido (30s), píldora superior no intrusiva `Reiniciar para actualizar →` / `Restart to Update →` para actualizaciones desde GitHub con resumen post-instalación clasificado (bugs, features y contenidos), soporte bilingüe **Español / English** con autodetección de idioma del sistema, asociación como cliente RDP predeterminado de Windows (`.rdp` y `rdp://` con solicitud UAC), ventana remota sin congelamientos ni pérdida de navegación y cierre automático de pestaña tras **Sign Off**, además de **Crashing-Alerts!** multilínea, chequeo de **Windows Update** en tarjetas y comparador multi-servidor de puertos.
+- **Versión**: `2.5.9`
+- **Última fecha de modificación**: `18/12/2026`
+- **Novedades de interfaz**: tecla **Windows / Menú Inicio** nativa corregida en sesiones RDP (`KeyboardHookMode = 1`), pestañas RDP arrastrables con **grupos colapsables estilo Chrome** (orden, unión, colores, minimizar/expandir y menú contextual), continuidad de conexiones RDP sin interrupciones al minimizar por defecto con botón opcional **Suspender conexión RDP al minimizar** junto a `Zz` tachado y *Keep-Alive* RDP corregido (30s), píldora superior no intrusiva `Reiniciar para actualizar →` / `Restart to Update →` para actualizaciones desde GitHub con resumen post-instalación clasificado (bugs, features y contenidos), soporte bilingüe **Español / English** con autodetección de idioma del sistema, asociación como cliente RDP predeterminado de Windows (`.rdp` y `rdp://` con solicitud UAC), ventana remota sin congelamientos ni pérdida de navegación y cierre automático de pestaña tras **Sign Off**, además de **Crashing-Alerts!** multilínea, chequeo de **Windows Update** en tarjetas y comparador multi-servidor de puertos.
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

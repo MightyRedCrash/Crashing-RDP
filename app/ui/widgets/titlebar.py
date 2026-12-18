@@ -65,7 +65,7 @@ class AntigravityTitleBar(QWidget):
         self.logo_lbl.setFixedSize(20, 20)
         layout.addWidget(self.logo_lbl)
 
-        self.title_lbl = QLabel("Crashing-RDP 2.5.8")
+        self.title_lbl = QLabel("Crashing-RDP 2.5.9")
         layout.addWidget(self.title_lbl)
 
         layout.addStretch(1)

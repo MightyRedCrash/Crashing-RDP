@@ -27,8 +27,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizeGrip,
     QStackedWidget,
-    QTabBar,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -59,6 +57,7 @@ from app.ui.views.monitor_view import MonitorView
 from app.ui.views.ping_view import PingView
 from app.ui.views.ports_view import PortsView
 from app.ui.views.status_board_view import StatusBoardView
+from app.ui.widgets.chrome_tab_strip import ChromeWorkspaceTabs
 from app.ui.widgets.frost_snow_overlay import FrostSnowOverlay
 from app.ui.widgets.profile_dialog import ProfileTransferDialog
 from app.ui.widgets.rdp_tab import EmbeddedRdpTab
@@ -113,7 +112,7 @@ class MainWindow(QMainWindow):
         self._icon_sync_lock = threading.Lock()
         self._screen_signal_connected: bool = False
 
-        self.setWindowTitle("Crashing-RDP 2.5.8")
+        self.setWindowTitle("Crashing-RDP 2.5.9")
         self.setWindowIcon(build_app_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
@@ -178,12 +177,9 @@ class MainWindow(QMainWindow):
         self._icon_sync_timer.setInterval(180)
         self._icon_sync_timer.timeout.connect(self._apply_themed_window_icon)
 
-        # Top-level Tab Widget: Tab 0 = Inicio (pinned), Tab 1..N = Embedded RDP Sessions
-        self.workspace_tabs = QTabWidget()
-        self.workspace_tabs.setObjectName("WorkspaceTabs")
-        self.workspace_tabs.setDocumentMode(True)
-        self.workspace_tabs.setTabsClosable(True)
-        self.workspace_tabs.setMovable(False)
+        # Top-level Chrome-style draggable tabs with collapsible groups: Tab 0 = Inicio (pinned), Tab 1..N = RDP Sessions
+        self.workspace_tabs = ChromeWorkspaceTabs(self)
+        self.workspace_tabs.set_before_switch_hook(self._prepare_rdp_tab_switch)
         self.workspace_tabs.tabCloseRequested.connect(self._close_workspace_tab)
         self.workspace_tabs.currentChanged.connect(self._on_workspace_tab_changed)
 
@@ -217,10 +213,6 @@ class MainWindow(QMainWindow):
             svg_icon("grid", Colors.ACCENT, 14),
             tr(" Inicio", " Home"),
         )
-        # Pin Tab 0 (Inicio) so it cannot be closed
-        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
-        self.workspace_tabs.tabBar().setTabButton(0, QTabBar.ButtonPosition.LeftSide, None)
-        self.workspace_tabs.tabBar().installEventFilter(self)
 
         cw_lay.addWidget(self.workspace_tabs, 1)
 
@@ -435,6 +427,7 @@ class MainWindow(QMainWindow):
             if app is not None:
                 apply_theme(app, self.settings.theme, self.settings.accent)
             self.workspace_tabs.setTabIcon(0, svg_icon("grid", Colors.ACCENT, 14))
+            self.workspace_tabs.refresh_theme()
             self.titlebar.refresh_theme()
             self.sidebar.refresh_theme()
 
@@ -936,27 +929,11 @@ class MainWindow(QMainWindow):
             if self.isActiveWindow() and not self.isMinimized():
                 QTimer.singleShot(0, self._sync_active_rdp_size)
 
-    def eventFilter(self, obj, event):
-        try:
-            if hasattr(self, "workspace_tabs") and obj is self.workspace_tabs.tabBar():
-                if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-                    cur_w = self.workspace_tabs.currentWidget()
-                    if isinstance(cur_w, EmbeddedRdpTab) and getattr(cur_w, "_child_hwnd", 0):
-                        tab_idx = self.workspace_tabs.tabBar().tabAt(event.position().toPoint())
-                        if tab_idx >= 0 and tab_idx != self.workspace_tabs.currentIndex():
-                            cur_w.set_ax_visible(False)
-                            QTimer.singleShot(
-                                25,
-                                lambda idx=tab_idx: (
-                                    self.workspace_tabs.setCurrentIndex(idx)
-                                    if 0 <= idx < self.workspace_tabs.count()
-                                    else None
-                                ),
-                            )
-                            return True
-            return super().eventFilter(obj, event)
-        except RuntimeError:
-            return False
+    def _prepare_rdp_tab_switch(self) -> None:
+        """Asynchronously hides an active Win32 RdpHost overlay before tab switches or context menus."""
+        cur_w = self.workspace_tabs.currentWidget() if hasattr(self, "workspace_tabs") else None
+        if isinstance(cur_w, EmbeddedRdpTab) and getattr(cur_w, "_child_hwnd", 0):
+            cur_w.set_ax_visible(False)
 
     def _sync_frost_overlay(self) -> None:
         if not hasattr(self, "frost_overlay"):
@@ -1221,22 +1198,6 @@ class MainWindow(QMainWindow):
             svg_icon("monitor", Colors.CYAN, 14),
             f" {conn.name or conn.host}",
         )
-        # Replace default Fusion orange close square with a clean minimalist SVG close button
-        # Parent to the tab bar + keep a Python ref: PySide2 (Server 2012 build) does NOT transfer
-        # ownership in setTabButton(), so an unparented button gets GC'd -> dangling pointer -> crash.
-        close_btn = QPushButton(self.workspace_tabs.tabBar())
-        tab._close_btn = close_btn
-        close_btn.setObjectName("IconBtn")
-        close_btn.setFixedSize(18, 18)
-        close_btn.setIcon(svg_icon("close", Colors.TEXT_MUTED, 11))
-        close_btn.setToolTip("Cerrar pestaña")
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.clicked.connect(
-            lambda _=False, t=tab: QTimer.singleShot(
-                0, lambda tab_ref=t: self._close_workspace_tab(self.workspace_tabs.indexOf(tab_ref))
-            )
-        )
-        self.workspace_tabs.tabBar().setTabButton(idx, QTabBar.ButtonPosition.RightSide, close_btn)
 
         self._rdp_tabs[conn.id] = tab
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
@@ -1366,10 +1327,6 @@ class MainWindow(QMainWindow):
 
         if hasattr(self, "frost_overlay"):
             self.frost_overlay.set_active(False)
-        try:
-            self.workspace_tabs.tabBar().removeEventFilter(self)
-        except RuntimeError:
-            pass
         self.dashboard_view.stop_status_checks()
         if self._update_check_worker is not None:
             retire_worker(

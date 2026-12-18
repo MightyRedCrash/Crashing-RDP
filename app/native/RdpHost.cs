@@ -681,21 +681,32 @@ namespace CrashingRdpHost
         }
 
         // Fallback via IMsRdpClient8::SendRemoteAction (3 = StartScreen, 4 = AppSwitch)
-        private void TrySendRemoteAction(int actionType)
+        private bool TrySendRemoteAction(int actionType)
         {
             try
             {
                 if (_ax != null && _ax.Ocx != null && _connected)
                 {
                     ((dynamic)_ax.Ocx).SendRemoteAction(actionType);
+                    return true;
                 }
             }
             catch { }
+            return false;
         }
 
-        // Sends an atomic [LWin DOWN, LWin UP] tap to open the Remote Server's Start Menu
+        // Opens the Remote Server's Start Menu: focus input window, prefer SendRemoteAction(3),
+        // then fall back to raw LWin scancode and finally Ctrl+Esc.
         private void SendRemoteWindowsStartMenu(uint winScan)
         {
+            IntPtr target = FindInputHwnd();
+            if (target != IntPtr.Zero)
+            {
+                try { NativeMethods.SetFocus(target); } catch { }
+            }
+            if (TrySendRemoteAction(3))
+                return;
+
             uint sc = (winScan != 0) ? winScan : 0x5Bu;
             short[] ku = new short[] { VARIANT_FALSE, VARIANT_TRUE };
             int[] kd = new int[]
@@ -705,7 +716,15 @@ namespace CrashingRdpHost
             };
             if (!SendRdpScancodes(ku, kd))
             {
-                TrySendRemoteAction(3); // RemoteSessionActionStartScreen
+                SendRdpScancodes(
+                    new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE },
+                    new int[]
+                    {
+                        PackKeyData(0x1D, false, false, false),
+                        PackKeyData(0x01, false, false, false),
+                        PackKeyData(0x01, false, true, false),
+                        PackKeyData(0x1D, false, true, false)
+                    });
             }
         }
 
@@ -736,11 +755,28 @@ namespace CrashingRdpHost
             }
         }
 
+        private void ReleaseLocalRdpFocus()
+        {
+            try
+            {
+                IntPtr focused = NativeMethods.GetFocus();
+                if (focused != IntPtr.Zero && (focused == Handle || NativeMethods.IsChild(Handle, focused)))
+                {
+                    if (_parentHwnd != IntPtr.Zero && NativeMethods.IsWindow(_parentHwnd))
+                        NativeMethods.SetFocus(_parentHwnd);
+                    else
+                        NativeMethods.SetFocus(IntPtr.Zero);
+                }
+            }
+            catch { }
+        }
+
         private void SetRemoteFocused(bool remote, bool suppressEmit = false)
         {
             if (!remote)
             {
                 ReleaseStuckRemoteModifiers();
+                ReleaseLocalRdpFocus();
             }
             if (_remoteFocused == remote)
                 return;
@@ -763,7 +799,18 @@ namespace CrashingRdpHost
                 BeginInvoke(new Action(() =>
                 {
                     if (!remote)
+                    {
                         ReleaseStuckRemoteModifiers();
+                        ReleaseLocalRdpFocus();
+                    }
+                    else
+                    {
+                        IntPtr target = FindInputHwnd();
+                        if (target != IntPtr.Zero)
+                        {
+                            try { NativeMethods.SetFocus(target); } catch { }
+                        }
+                    }
                     if (!_quitting)
                         Emit("{\"event\":\"focus_changed\",\"remote\":" + (remote ? "true" : "false") + "}");
                 }));
@@ -793,7 +840,28 @@ namespace CrashingRdpHost
                         {
                             _lastUserInputUtcMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
                             if (!_remoteFocused)
+                            {
                                 ScheduleRemoteFocus(true);
+                            }
+                            else if (!_quitting && !IsDisposed && IsHandleCreated)
+                            {
+                                try
+                                {
+                                    BeginInvoke(new Action(() =>
+                                    {
+                                        IntPtr target = FindInputHwnd();
+                                        if (target != IntPtr.Zero)
+                                        {
+                                            IntPtr cur = NativeMethods.GetFocus();
+                                            if (cur != target && !NativeMethods.IsChild(Handle, cur))
+                                            {
+                                                try { NativeMethods.SetFocus(target); } catch { }
+                                            }
+                                        }
+                                    }));
+                                }
+                                catch { }
+                            }
                         }
                         else if (_remoteFocused)
                         {
@@ -808,6 +876,10 @@ namespace CrashingRdpHost
 
         private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            // With SecuredSettings2.KeyboardHookMode = 1, mstscax.dll natively routes Win,
+            // Win+<key>, Alt+Tab, Ctrl+Shift+Esc, etc. directly to the remote server whenever
+            // IHWindowClass has focus, and releases them to the local PC when focus leaves.
+            // Keep this callback ultra-lightweight: only track user activity and never swallow keys.
             if (nCode >= 0 && _connected && Visible)
             {
                 try
@@ -815,208 +887,16 @@ namespace CrashingRdpHost
                     NativeMethods.KBDLLHOOKSTRUCT kb = (NativeMethods.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(
                         lParam, typeof(NativeMethods.KBDLLHOOKSTRUCT));
 
-                    if ((kb.flags & NativeMethods.LLKHF_INJECTED) != 0)
-                        return NativeMethods.CallNextHookEx(_kbdHook, nCode, wParam, lParam);
-
-                    if (_remoteFocused)
-                        _lastUserInputUtcMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
-
-                    int msg = wParam.ToInt32();
-                    bool isKeyUp = (msg == NativeMethods.WM_KEYUP || msg == NativeMethods.WM_SYSKEYUP);
-                    uint vk = kb.vkCode;
-                    uint scan = kb.scanCode;
-                    bool isExt = (kb.flags & NativeMethods.LLKHF_EXTENDED) != 0 ||
-                                 vk == NativeMethods.VK_LWIN || vk == NativeMethods.VK_RWIN;
-                    bool altDown = (kb.flags & NativeMethods.LLKHF_ALTDOWN) != 0 ||
-                                   (NativeMethods.GetAsyncKeyState(NativeMethods.VK_MENU) & 0x8000) != 0;
-                    bool ctrlDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_CONTROL) & 0x8000) != 0;
-                    bool shiftDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_SHIFT) & 0x8000) != 0;
-
-                    // Handle release of Alt after a remote Alt+Tab / Alt+Esc combo
-                    if (isKeyUp && _remoteAltComboUsed &&
-                        (vk == NativeMethods.VK_MENU || vk == NativeMethods.VK_LMENU || vk == NativeMethods.VK_RMENU))
+                    if ((kb.flags & NativeMethods.LLKHF_INJECTED) == 0)
                     {
-                        _remoteAltComboUsed = false;
-                        uint altSc = (scan != 0) ? scan : 0x38u;
-                        bool altExt = (kb.flags & NativeMethods.LLKHF_EXTENDED) != 0 || vk == NativeMethods.VK_RMENU;
-                        BeginInvoke(new Action(() =>
+                        if (_remoteFocused && IsOurWindowForeground())
                         {
-                            SendRdpScancodes(
-                                new short[] { VARIANT_TRUE },
-                                new int[] { PackKeyData(altSc, altExt, true, false) });
-                        }));
-                        return new IntPtr(1);
-                    }
-
-                    // Handle release of LWin / RWin when initiated inside RDP
-                    if (isKeyUp && _remoteWinDown && (vk == NativeMethods.VK_LWIN || vk == NativeMethods.VK_RWIN))
-                    {
-                        bool comboWasUsed = _remoteWinComboUsed;
-                        uint winSc = _remoteWinScan;
-                        _remoteWinDown = false;
-                        _remoteWinComboUsed = false;
-
-                        BeginInvoke(new Action(() =>
+                            _lastUserInputUtcMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+                        }
+                        else if (_remoteFocused && !IsOurWindowForeground())
                         {
-                            if (!comboWasUsed)
-                            {
-                                // Standalone Windows key tap -> open Remote Server Start Menu!
-                                SendRemoteWindowsStartMenu(winSc);
-                            }
-                            else
-                            {
-                                // Release remote Windows modifier after Win+<Key> combo
-                                SendRdpScancodes(
-                                    new short[] { VARIANT_TRUE },
-                                    new int[] { PackKeyData(winSc, true, true, false) });
-                            }
-                        }));
-                        return new IntPtr(1);
-                    }
-
-                    // When NOT clicked inside RDP: let 100% of Win/Alt/Ctrl keys run on the LOCAL PC
-                    if (!_remoteFocused || !IsOurWindowForeground())
-                    {
-                        if (_remoteFocused && !IsOurWindowForeground())
                             ScheduleRemoteFocus(false);
-                        return NativeMethods.CallNextHookEx(_kbdHook, nCode, wParam, lParam);
-                    }
-
-                    // 1. Windows key press (LWin / RWin) -> capture locally, prepare tap or Win+<Key> combo
-                    if (vk == NativeMethods.VK_LWIN || vk == NativeMethods.VK_RWIN)
-                    {
-                        if (!_remoteWinDown && !isKeyUp)
-                        {
-                            _remoteWinDown = true;
-                            _remoteWinComboUsed = false;
-                            _remoteWinScan = (scan != 0) ? scan : (vk == NativeMethods.VK_RWIN ? 0x5Cu : 0x5Bu);
                         }
-                        return new IntPtr(1);
-                    }
-
-                    // 2. Any Win + <key> shortcut (Win+R, Win+E, Win+D, Win+X, Win+I, Win+Arrows...) -> remote via SendKeys
-                    if (_remoteWinDown)
-                    {
-                        bool firstComboKey = !_remoteWinComboUsed && !isKeyUp;
-                        if (firstComboKey)
-                            _remoteWinComboUsed = true;
-                        uint winSc = _remoteWinScan;
-                        uint keySc = scan;
-                        bool keyExt = isExt;
-                        bool up = isKeyUp;
-
-                        BeginInvoke(new Action(() =>
-                        {
-                            if (firstComboKey)
-                            {
-                                SendRdpScancodes(
-                                    new short[] { VARIANT_FALSE, VARIANT_FALSE },
-                                    new int[]
-                                    {
-                                        PackKeyData(winSc, true, false, false),
-                                        PackKeyData(keySc, keyExt, false, false)
-                                    });
-                            }
-                            else
-                            {
-                                SendRdpScancodes(
-                                    new short[] { up ? VARIANT_TRUE : VARIANT_FALSE },
-                                    new int[] { PackKeyData(keySc, keyExt, up, false) });
-                            }
-                        }));
-                        return new IntPtr(1);
-                    }
-
-                    // 3. Alt+Tab, Alt+Esc, Alt+F4, Alt+Space -> remote via SendKeys
-                    if (altDown && (vk == NativeMethods.VK_TAB || vk == NativeMethods.VK_ESCAPE ||
-                                    vk == NativeMethods.VK_F4 || vk == NativeMethods.VK_SPACE))
-                    {
-                        bool firstAlt = !_remoteAltComboUsed && !isKeyUp;
-                        if (firstAlt)
-                            _remoteAltComboUsed = true;
-                        uint keySc = scan;
-                        bool keyExt = isExt;
-                        bool up = isKeyUp;
-                        bool sh = shiftDown;
-
-                        BeginInvoke(new Action(() =>
-                        {
-                            if (firstAlt)
-                            {
-                                if (sh)
-                                {
-                                    SendRdpScancodes(
-                                        new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_FALSE },
-                                        new int[]
-                                        {
-                                            PackKeyData(0x38, false, false, true),
-                                            PackKeyData(0x2A, false, false, true),
-                                            PackKeyData(keySc, keyExt, false, true)
-                                        });
-                                }
-                                else
-                                {
-                                    SendRdpScancodes(
-                                        new short[] { VARIANT_FALSE, VARIANT_FALSE },
-                                        new int[]
-                                        {
-                                            PackKeyData(0x38, false, false, true),
-                                            PackKeyData(keySc, keyExt, false, true)
-                                        });
-                                }
-                            }
-                            else
-                            {
-                                SendRdpScancodes(
-                                    new short[] { up ? VARIANT_TRUE : VARIANT_FALSE },
-                                    new int[] { PackKeyData(keySc, keyExt, up, true) });
-                            }
-                        }));
-                        return new IntPtr(1);
-                    }
-
-                    // 4. Ctrl+Esc / Ctrl+Shift+Esc -> atomic remote sequence via SendKeys
-                    if (ctrlDown && vk == NativeMethods.VK_ESCAPE)
-                    {
-                        if (!isKeyUp)
-                        {
-                            bool sh = shiftDown;
-                            BeginInvoke(new Action(() =>
-                            {
-                                if (sh)
-                                {
-                                    SendRdpScancodes(
-                                        new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE, VARIANT_TRUE },
-                                        new int[]
-                                        {
-                                            PackKeyData(0x1D, false, false, false),
-                                            PackKeyData(0x2A, false, false, false),
-                                            PackKeyData(0x01, false, false, false),
-                                            PackKeyData(0x01, false, true, false),
-                                            PackKeyData(0x2A, false, true, false),
-                                            PackKeyData(0x1D, false, true, false)
-                                        });
-                                }
-                                else
-                                {
-                                    SendRemoteWindowsStartMenu(0x5B);
-                                }
-                            }));
-                        }
-                        return new IntPtr(1);
-                    }
-
-                    // 5. PrintScreen -> remote server via SendKeys
-                    if (vk == NativeMethods.VK_SNAPSHOT)
-                    {
-                        bool up = isKeyUp;
-                        BeginInvoke(new Action(() =>
-                        {
-                            SendRdpScancodes(
-                                new short[] { up ? VARIANT_TRUE : VARIANT_FALSE },
-                                new int[] { PackKeyData(0x37, true, up, false) });
-                        }));
-                        return new IntPtr(1);
                     }
                 }
                 catch { }
@@ -1189,10 +1069,10 @@ namespace CrashingRdpHost
                 ocx.ColorDepth = 32;
                 ocx.FullScreenTitle = "Crashing-RDP — " + _host;
 
-                try { ocx.SecuredSettings2.KeyboardHookMode = 0; }
+                try { ocx.SecuredSettings2.KeyboardHookMode = 1; }
                 catch
                 {
-                    try { ocx.SecuredSettings.KeyboardHookMode = 0; } catch { }
+                    try { ocx.SecuredSettings.KeyboardHookMode = 1; } catch { }
                 }
 
                 dynamic adv = ocx.AdvancedSettings9;
