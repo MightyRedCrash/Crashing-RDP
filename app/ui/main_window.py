@@ -113,7 +113,7 @@ class MainWindow(QMainWindow):
         self._icon_sync_lock = threading.Lock()
         self._screen_signal_connected: bool = False
 
-        self.setWindowTitle("Crashing-RDP 2.5.9")
+        self.setWindowTitle(f"Crashing-RDP {APP_VERSION}")
         self.setWindowIcon(build_app_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)

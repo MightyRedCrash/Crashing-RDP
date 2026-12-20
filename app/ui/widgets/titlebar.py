@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.version import APP_VERSION
 from app.services.default_rdp_app import is_default_rdp_app
 from app.ui.theme import (
     ACCENT_PRESETS,
@@ -65,7 +66,7 @@ class AntigravityTitleBar(QWidget):
         self.logo_lbl.setFixedSize(20, 20)
         layout.addWidget(self.logo_lbl)
 
-        self.title_lbl = QLabel("Crashing-RDP 2.5.9")
+        self.title_lbl = QLabel(f"Crashing-RDP {APP_VERSION}")
         layout.addWidget(self.title_lbl)
 
         layout.addStretch(1)
