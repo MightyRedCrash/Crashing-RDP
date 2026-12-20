@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.5.9
+# Guía de Usuario — Crashing-RDP Versión 2.6.0
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -129,7 +129,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 ## 10. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.5.9`
+- **Versión**: `2.6.0`
 - **Última fecha de modificación**: `18/12/2026`
 - **Novedades de interfaz**: tecla **Windows / Menú Inicio** nativa corregida en sesiones RDP (`KeyboardHookMode = 1`), pestañas RDP arrastrables con **grupos colapsables estilo Chrome** (orden, unión, colores, minimizar/expandir y menú contextual), continuidad de conexiones RDP sin interrupciones al minimizar por defecto con botón opcional **Suspender conexión RDP al minimizar** junto a `Zz` tachado y *Keep-Alive* RDP corregido (30s), píldora superior no intrusiva `Reiniciar para actualizar →` / `Restart to Update →` para actualizaciones desde GitHub con resumen post-instalación clasificado (bugs, features y contenidos), soporte bilingüe **Español / English** con autodetección de idioma del sistema, asociación como cliente RDP predeterminado de Windows (`.rdp` y `rdp://` con solicitud UAC), ventana remota sin congelamientos ni pérdida de navegación y cierre automático de pestaña tras **Sign Off**, además de **Crashing-Alerts!** multilínea, chequeo de **Windows Update** en tarjetas y comparador multi-servidor de puertos.
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

@@ -12,6 +12,7 @@ import uuid
 class ServerConnection:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     name: str = ""
+    protocol: str = "rdp"  # "rdp" or "vnc"
     host: str = ""
     port: int = 3389
     username: str = ""
@@ -32,8 +33,16 @@ class ServerConnection:
     created_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
 
     @property
+    def is_vnc(self) -> bool:
+        return (self.protocol or "rdp").strip().lower() == "vnc"
+
+    @property
+    def default_port(self) -> int:
+        return 5900 if self.is_vnc else 3389
+
+    @property
     def display_address(self) -> str:
-        return f"{self.host}:{self.port}" if self.port != 3389 else self.host
+        return f"{self.host}:{self.port}" if self.port != self.default_port else self.host
 
     @property
     def full_username(self) -> str:
@@ -50,12 +59,20 @@ class ServerConnection:
             return cls()
         valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
         filtered = {k: v for k, v in data.items() if k in valid_fields and v is not None}
+        proto = str(filtered.get("protocol", "rdp")).strip().lower()
+        if proto not in ("rdp", "vnc"):
+            proto = "rdp"
+        if "protocol" in filtered:
+            filtered["protocol"] = proto
+        default_port = 5900 if proto == "vnc" else 3389
         if "port" in filtered:
             try:
                 p = int(filtered["port"])
-                filtered["port"] = p if 1 <= p <= 65535 else 3389
+                filtered["port"] = p if 1 <= p <= 65535 else default_port
             except (TypeError, ValueError):
-                filtered["port"] = 3389
+                filtered["port"] = default_port
+        elif proto == "vnc":
+            filtered["port"] = 5900
         if "color_depth" in filtered:
             try:
                 filtered["color_depth"] = int(filtered["color_depth"])

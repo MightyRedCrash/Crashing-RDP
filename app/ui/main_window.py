@@ -61,6 +61,7 @@ from app.ui.widgets.chrome_tab_strip import ChromeWorkspaceTabs
 from app.ui.widgets.frost_snow_overlay import FrostSnowOverlay
 from app.ui.widgets.profile_dialog import ProfileTransferDialog
 from app.ui.widgets.rdp_tab import EmbeddedRdpTab
+from app.ui.widgets.vnc_tab import EmbeddedVncTab
 from app.ui.widgets.server_dialog import ServerDialog
 from app.ui.widgets.sidebar import CollapsibleSidebar
 from app.ui.widgets.titlebar import AntigravityTitleBar
@@ -94,7 +95,7 @@ class MainWindow(QMainWindow):
         self.store = store
         self.settings = settings or AppSettings()
         self._selected_server_id: Optional[str] = None
-        self._rdp_tabs: dict[str, EmbeddedRdpTab] = {}
+        self._rdp_tabs: dict[str, QWidget] = {}
         self._retiring_rdp_tabs: list[QWidget] = []
         self._update_check_worker: Optional[CheckUpdateWorker] = None
         self._manual_update_check = False
@@ -434,7 +435,7 @@ class MainWindow(QMainWindow):
             cur_tab = self.workspace_tabs.currentWidget()
             if self.workspace_tabs.currentIndex() == 0:
                 active_view = self.home_stack.currentWidget()
-            elif isinstance(cur_tab, EmbeddedRdpTab):
+            elif isinstance(cur_tab, (EmbeddedRdpTab, EmbeddedVncTab)):
                 active_view = cur_tab
             else:
                 active_view = None
@@ -1179,7 +1180,11 @@ class MainWindow(QMainWindow):
                 self.workspace_tabs.setCurrentIndex(idx)
                 return
 
-        tab = EmbeddedRdpTab(conn, self.store, self)
+        tab: QWidget = (
+            EmbeddedVncTab(conn, self.store, self)
+            if conn.is_vnc
+            else EmbeddedRdpTab(conn, self.store, self)
+        )
         tab.thumbnail_captured.connect(self.dashboard_view.refresh_thumbnail)
         tab.ping_requested.connect(self._open_ping_for)
         tab.ports_requested.connect(self._open_ports_for)
@@ -1193,10 +1198,11 @@ class MainWindow(QMainWindow):
             )
         )
 
+        tab_title = f" [VNC] {conn.name or conn.host}" if conn.is_vnc else f" {conn.name or conn.host}"
         idx = self.workspace_tabs.addTab(
             tab,
             svg_icon("monitor", Colors.CYAN, 14),
-            f" {conn.name or conn.host}",
+            tab_title,
         )
 
         self._rdp_tabs[conn.id] = tab
@@ -1207,6 +1213,9 @@ class MainWindow(QMainWindow):
     def _connect_external(self, server_id: str) -> None:
         conn = self.store.get(server_id)
         if not conn:
+            return
+        if conn.is_vnc:
+            self._open_rdp_tab_for_connection(conn)
             return
         self.store.mark_connected(conn.id)
         launch_native_rdp(conn)
@@ -1219,7 +1228,7 @@ class MainWindow(QMainWindow):
         proc = None
         if widget is not None:
             self._dirty_theme_views.discard(widget)
-        if isinstance(widget, EmbeddedRdpTab):
+        if isinstance(widget, (EmbeddedRdpTab, EmbeddedVncTab)):
             proc = widget.shutdown()
             self._rdp_tabs.pop(widget.conn.id, None)
         self.workspace_tabs.removeTab(index)

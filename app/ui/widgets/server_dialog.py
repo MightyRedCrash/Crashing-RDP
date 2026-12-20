@@ -34,7 +34,7 @@ class ServerDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self._existing = existing
-        self.setWindowTitle("Editar conexión RDP" if existing else "Nueva conexión RDP")
+        self.setWindowTitle("Editar conexión" if existing else "Nueva conexión remota")
         self.setMinimumWidth(460)
         self.setModal(True)
 
@@ -42,21 +42,27 @@ class ServerDialog(QDialog):
         root.setContentsMargins(24, 22, 24, 20)
         root.setSpacing(14)
 
-        header = QLabel("Editar conexión" if existing else "Conexión a Escritorio Remoto")
+        header = QLabel("Editar conexión" if existing else "Nueva conexión remota")
         header.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {Colors.TEXT_PRIMARY};")
         root.addWidget(header)
 
         subtitle = QLabel(
-            "Ingresá la dirección del equipo, tu usuario y tu clave (igual que en Escritorio Remoto de Windows)."
+            "Ingresá el protocolo, la dirección del equipo, tu usuario y tu clave."
         )
         subtitle.setStyleSheet(f"font-size: 12.5px; color: {Colors.TEXT_SECONDARY};")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
 
-        # Core 3 fields: Address, Username, Password
+        # Core fields: Protocol, Address, Username, Password
         form = QFormLayout()
         form.setSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        self.cb_protocol = QComboBox()
+        self.cb_protocol.addItem("RDP (Escritorio Remoto · puerto 3389)", "rdp")
+        self.cb_protocol.addItem("VNC (RFB · puerto 5900)", "vnc")
+        self.cb_protocol.currentIndexChanged.connect(self._on_protocol_changed)
+        form.addRow("Protocolo:", self.cb_protocol)
 
         self.ed_host = QLineEdit()
         self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50 (o IP:puerto)")
@@ -166,7 +172,23 @@ class ServerDialog(QDialog):
 
         if existing:
             self._populate(existing)
+        self._on_protocol_changed()
         self.ed_host.setFocus()
+
+    def _on_protocol_changed(self) -> None:
+        is_vnc = str(self.cb_protocol.currentData() or "rdp") == "vnc"
+        if is_vnc:
+            self.ed_host.setPlaceholderText("Ej: 192.168.1.50 o 192.168.1.50:5901 (por defecto 5900)")
+            self.ed_user.setPlaceholderText("Opcional (VNC clásico solo requiere clave)")
+            self.ed_pass.setPlaceholderText("Clave VNC (dejá vacío si no tiene clave)")
+            self.chk_drives.setEnabled(False)
+            self.chk_drives.setToolTip("Disponible solo para sesiones RDP")
+        else:
+            self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50 (o IP:puerto)")
+            self.ed_user.setPlaceholderText("Ej: usuario, DOMINIO\\usuario o usuario@dominio")
+            self.ed_pass.setPlaceholderText("Dejá vacío si preferís que Windows te la pida")
+            self.chk_drives.setEnabled(True)
+            self.chk_drives.setToolTip("")
 
     def _toggle_pwd_echo(self, checked: bool) -> None:
         self.ed_pass.setEchoMode(
@@ -181,7 +203,11 @@ class ServerDialog(QDialog):
         self.adjustSize()
 
     def _populate(self, conn: ServerConnection) -> None:
-        addr = f"{conn.host}:{conn.port}" if conn.port and conn.port != 3389 else conn.host
+        proto_idx = self.cb_protocol.findData("vnc" if conn.is_vnc else "rdp")
+        if proto_idx >= 0:
+            self.cb_protocol.setCurrentIndex(proto_idx)
+        default_port = 5900 if conn.is_vnc else 3389
+        addr = f"{conn.host}:{conn.port}" if conn.port and conn.port != default_port else conn.host
         self.ed_host.setText(addr)
         # Preserve legacy split domain\username as single Windows-style user field
         self.ed_user.setText(conn.full_username)
@@ -206,7 +232,7 @@ class ServerDialog(QDialog):
         self.accept()
 
     @staticmethod
-    def _parse_host_port(raw: str) -> tuple[str, int]:
+    def _parse_host_port(raw: str, default_port: int = 3389) -> tuple[str, int]:
         text = raw.strip()
         # Allow host:port (ignore IPv6 multi-colon)
         if text.count(":") == 1:
@@ -215,15 +241,18 @@ class ServerDialog(QDialog):
                 p = int(port_part)
                 if 1 <= p <= 65535:
                     return host_part.strip(), p
-        return text, 3389
+        return text, default_port
 
     def build_connection(self) -> ServerConnection:
-        host, port = self._parse_host_port(self.ed_host.text())
+        protocol = str(self.cb_protocol.currentData() or "rdp")
+        default_port = 5900 if protocol == "vnc" else 3389
+        host, port = self._parse_host_port(self.ed_host.text(), default_port)
         name = self.ed_name.text().strip() or host
         base = self._existing if self._existing else ServerConnection()
         return ServerConnection(
             id=base.id,
             name=name,
+            protocol=protocol,
             host=host,
             port=port,
             username=self.ed_user.text().strip(),

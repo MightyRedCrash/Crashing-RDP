@@ -1,19 +1,19 @@
-# Crashing-RDP Versión 2.5.9
+# Crashing-RDP Versión 2.6.0
 
 **Desarrollado por Crashing Games** · Aplicación de escritorio multiplataforma (**Windows** portable + paquetes nativos para **Linux** y **macOS**) desarrollada en **Python + PySide6** con soporte RDP multipestaña, monitoreo en tiempo real, alertas por WhatsApp y herramientas de administración para servidores Windows.
 
-## Descargas (v2.5.9)
+## Descargas (v2.6.0)
 
 | Plataforma | Paquete | Enlace directo |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.5.9.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.9/Crashing-RDP-2.5.9.zip) |
+| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.0.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.0/Crashing-RDP-2.6.0.zip) |
 | **Windows Server 2012 / 2012 R2 (Legacy)** | `Crashing-RDP-2.5.7-WinServer2012.zip` | [Descargar Server 2012 / Legacy](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-WinServer2012.zip) |
 | **Linux (X11 / Wayland)** | `Crashing-RDP-2.5.7-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Linux.zip) |
 | **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.5.7-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Mac.zip) |
 
-También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.5.9` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
+También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.0` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
 
-## Funcionalidades principales (v2.5.9)
+## Funcionalidades principales (v2.6.0)
 
 - **Pestañas RDP arrastrables y grupos colapsables estilo Chrome**: reordená conexiones arrastrándolas o soltalas sobre otra pestaña para crear grupos con color, minimizar/expandir, renombrar y mover grupos enteros.
 
@@ -29,7 +29,7 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 ## Inicio rápido por plataforma
 
 ### Windows 10 / 11 / Server 2016+ (y Windows Server 2012 / 2012 R2)
-1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.5.9.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
+1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.6.0.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
 2. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
 2. Descomprimir y, en cada PC Windows donde lo uses por primera vez, ejecutá una sola vez **`Instalar-Certificado-Crashing-Games.bat`** (incluido en el ZIP) para instalar el certificado público de firma de código de **Crashing Games** (`Crashing-Games-CodeSigning.cer`) y evitar el aviso de SmartScreen en tus equipos.
 3. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).

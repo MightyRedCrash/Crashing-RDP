@@ -217,7 +217,7 @@ class CollapsibleSidebar(QWidget):
 
     def _open_fav_menu(self, anchor: QPushButton, pos, server_id: str) -> None:
         menu = QMenu(self)
-        menu.addAction(svg_icon("monitor", Colors.ACCENT, 14), "Conectar RDP", lambda: self.connect_server_requested.emit(server_id))
+        menu.addAction(svg_icon("monitor", Colors.ACCENT, 14), "Conectar en pestaña", lambda: self.connect_server_requested.emit(server_id))
         menu.addAction(svg_icon("tag", Colors.CYAN, 14), "Renombrar alias...", lambda: self.rename_server_requested.emit(server_id))
         menu.addAction(svg_icon("edit", Colors.TEXT_SECONDARY, 14), "Editar conexión", lambda: self.edit_server_requested.emit(server_id))
         menu.exec(anchor.mapToGlobal(pos))

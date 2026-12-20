@@ -164,7 +164,8 @@ class ThumbnailCanvas(QWidget):
             p.drawRoundedRect(pill, 16, 16)
             p.setPen(QColor(Colors.TEXT_PRIMARY))
             p.setFont(QFont("Segoe UI Variable", 9.5, QFont.Weight.DemiBold))
-            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, "Abrir sesión RDP")
+            pill_label = "Abrir sesión VNC" if self._conn.is_vnc else "Abrir sesión RDP"
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, pill_label)
 
         p.end()
 
@@ -243,6 +244,16 @@ class ServerCard(QFrame):
             f"font-size: 13.5px; font-weight: 600; color: {Colors.TEXT_PRIMARY};"
         )
         title_row.addWidget(self.lbl_name, 1)
+
+        if conn.is_vnc:
+            self.lbl_proto_badge = QLabel("VNC")
+            self.lbl_proto_badge.setToolTip("Conexión VNC (RFB)")
+            self.lbl_proto_badge.setStyleSheet(
+                "background-color: rgba(168, 85, 247, 0.22); color: #D8B4FE; "
+                "border: 1px solid rgba(168, 85, 247, 0.50); border-radius: 5px; "
+                "padding: 1px 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;"
+            )
+            title_row.addWidget(self.lbl_proto_badge)
 
         btn_more = QPushButton()
         btn_more.setObjectName("IconBtn")
@@ -448,9 +459,10 @@ class ServerCard(QFrame):
         self.selected.emit(self.conn.id)
         menu = QMenu(self)
         menu.addAction(svg_icon("monitor", Colors.ACCENT, 15), "Conectar en pestaña", lambda: self.connect_requested.emit(self.conn.id))
-        import sys
-        ext_lbl = "Abrir en ventana externa (mstsc.exe)" if sys.platform == "win32" else "Abrir en cliente RDP externo"
-        menu.addAction(svg_icon("external", Colors.TEXT_SECONDARY, 15), ext_lbl, lambda: self.connect_external_requested.emit(self.conn.id))
+        if not self.conn.is_vnc:
+            import sys
+            ext_lbl = "Abrir en ventana externa (mstsc.exe)" if sys.platform == "win32" else "Abrir en cliente RDP externo"
+            menu.addAction(svg_icon("external", Colors.TEXT_SECONDARY, 15), ext_lbl, lambda: self.connect_external_requested.emit(self.conn.id))
         menu.addSeparator()
         menu.addAction(svg_icon("activity", Colors.CYAN, 15), "Prueba de Ping", lambda: self.ping_requested.emit(self.conn.id))
         menu.addAction(svg_icon("shield", Colors.SUCCESS, 15), "Escaneo de Puertos", lambda: self.ports_requested.emit(self.conn.id))
