@@ -9,9 +9,10 @@ if exist ".venv\Scripts\python.exe" (
     python -m PyInstaller --noconfirm --clean "Crashing-RDP.spec"
 )
 echo.
-if exist "dist\Crashing-RDP.exe" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -like 'CN=Crashing Games*' } | Sort-Object NotAfter -Descending | Select-Object -First 1; if ($c) { Set-AuthenticodeSignature -FilePath 'dist\Crashing-RDP.exe' -Certificate $c -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null; Write-Host 'Firmado digitalmente con certificado Crashing Games.' } else { Write-Host 'Aviso: No se encontro certificado Crashing Games en CurrentUser\My; ejecutable sin firma.' }"
-    echo OK: dist\Crashing-RDP.exe listo!
+if exist "dist\Crashing-RDP\Crashing-RDP.exe" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$c = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -like 'CN=Crashing Games*' } | Sort-Object NotAfter -Descending | Select-Object -First 1; if ($c) { Set-AuthenticodeSignature -FilePath 'dist\Crashing-RDP\Crashing-RDP.exe' -Certificate $c -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null; if (Test-Path 'dist\Crashing-RDP\_internal\app\native\RdpHost.exe') { Set-AuthenticodeSignature -FilePath 'dist\Crashing-RDP\_internal\app\native\RdpHost.exe' -Certificate $c -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null }; Write-Host 'Firmado digitalmente con certificado Crashing Games.' } else { Write-Host 'Aviso: No se encontro certificado Crashing Games en CurrentUser\My; ejecutable sin firma.' }"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\Crashing-RDP\*' -DestinationPath 'dist\Crashing-RDP-2.6.0.zip' -Force"
+    echo OK: dist\Crashing-RDP\Crashing-RDP.exe y dist\Crashing-RDP-2.6.0.zip listos!
 ) else (
     echo ERROR al compilar.
 )
