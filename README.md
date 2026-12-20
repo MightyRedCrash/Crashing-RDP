@@ -8,13 +8,14 @@
 | :--- | :--- | :--- |
 | **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.0.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.0/Crashing-RDP-2.6.0.zip) |
 | **Windows Server 2012 / 2012 R2 (Legacy)** | `Crashing-RDP-2.5.7-WinServer2012.zip` | [Descargar Server 2012 / Legacy](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-WinServer2012.zip) |
-| **Linux (X11 / Wayland)** | `Crashing-RDP-2.5.7-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Linux.zip) |
-| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.5.7-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-Mac.zip) |
+| **Linux (X11 / Wayland)** | `Crashing-RDP-2.6.0-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.0/Crashing-RDP-2.6.0-Linux.zip) |
+| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.6.0-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.0/Crashing-RDP-2.6.0-Mac.zip) |
 
 También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.0` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
 
 ## Funcionalidades principales (v2.6.0)
 
+- **Soporte integrado RDP y VNC (RFB)**: conectá tanto a servidores **RDP** (puerto 3389) como **VNC** (puerto 5900, cliente RFB integrado en Python/Qt) desde la misma ventana, con etiqueta **`VNC`** en las tarjetas, portapapeles, Smart Sizing y `Ctrl+Alt+Del`.
 - **Pestañas RDP arrastrables y grupos colapsables estilo Chrome**: reordená conexiones arrastrándolas o soltalas sobre otra pestaña para crear grupos con color, minimizar/expandir, renombrar y mover grupos enteros.
 
 - **Pestañas RDP integradas y anti-inactividad**: en Windows embebe `MsTscAx` nativo (`RdpHost.exe`) con foco de teclado inteligente (tecla `Win`, atajos locales/remotos), modo ventana externa opcional, bloc de notas compartido por servidor y botón antidormir (`Zzz`). En Linux y macOS utiliza `xfreerdp` / `xfreerdp3` / `wlfreerdp` / `sdl-freerdp` o **Microsoft Windows App**.
@@ -38,14 +39,14 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 
 ### Linux
 ```bash
-unzip Crashing-RDP-2.5.7-Linux.zip
-cd Crashing-RDP-2.5.7-Linux
+unzip Crashing-RDP-2.6.0-Linux.zip
+cd Crashing-RDP-2.6.0-Linux
 ./run-linux.sh
 ```
 *(Crea `.venv`, instala dependencias de `requirements.txt` y lanza `main.py`. Requiere Python 3.10+ y FreeRDP, p. ej. `freerdp2-x11` o `freerdp3-x11`. Ver `README_LINUX.md` para acceso directo `.desktop` y compilación ELF con `build-linux-binary.sh`).*
 
 ### macOS
-1. Descomprimir `Crashing-RDP-2.5.7-Mac.zip` en `Crashing-RDP-2.5.7-Mac`.
+1. Descomprimir `Crashing-RDP-2.6.0-Mac.zip` en `Crashing-RDP-2.6.0-Mac`.
 2. Hacer doble clic en `Crashing-RDP.command` (o ejecutar `./Crashing-RDP.command` desde Terminal).
    - Si Gatekeeper bloquea la primera ejecución: clic derecho -> **Abrir**, o `xattr -dr com.apple.quarantine .` seguido de `./Crashing-RDP.command`.
    - Ver `README_MAC.md` para requisitos (`brew install python freerdp` o **Windows App**) y empaquetado `.app` con `./build-mac-app.sh`.

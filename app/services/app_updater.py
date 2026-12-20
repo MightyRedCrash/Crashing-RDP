@@ -271,6 +271,7 @@ def build_windows_update_script(
         '  if exist "%BAK_EXE%" move /y "%BAK_EXE%" "%DST_EXE%" >NUL 2>&1\r\n'
         "  exit /b 1\r\n"
         ")\r\n"
+        'if exist "%SRC_DIR%\\_internal" xcopy /e /i /y "%SRC_DIR%\\_internal" "%DST_DIR%\\_internal" >NUL 2>&1\r\n'
         'if exist "%SRC_DIR%\\GUIA_DE_USUARIO.md" copy /y "%SRC_DIR%\\GUIA_DE_USUARIO.md" "%DST_DIR%\\GUIA_DE_USUARIO.md" >NUL 2>&1\r\n'
         'if exist "%SRC_DIR%\\Crashing-Games-CodeSigning.cer" copy /y "%SRC_DIR%\\Crashing-Games-CodeSigning.cer" "%DST_DIR%\\Crashing-Games-CodeSigning.cer" >NUL 2>&1\r\n'
         'if exist "%SRC_DIR%\\Instalar-Certificado-Crashing-Games.bat" copy /y "%SRC_DIR%\\Instalar-Certificado-Crashing-Games.bat" "%DST_DIR%\\Instalar-Certificado-Crashing-Games.bat" >NUL 2>&1\r\n'

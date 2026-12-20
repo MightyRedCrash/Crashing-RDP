@@ -1,0 +1,92 @@
+name: Release Multi-Platform
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build Windows onedir package
+        run: pyinstaller --noconfirm --clean Crashing-RDP.spec
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          Copy-Item "certs\Crashing-Games-CodeSigning.cer" "dist\Crashing-RDP\" -Force
+          Copy-Item "certs\Instalar-Certificado-Crashing-Games.bat" "dist\Crashing-RDP\" -Force
+          Copy-Item "GUIA_DE_USUARIO.md" "dist\Crashing-RDP\" -Force
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          Compress-Archive -Path "dist\Crashing-RDP\*" -DestinationPath "release-assets\Crashing-RDP-$ver.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: release-assets/*.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package Linux ZIP
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          PKG_DIR="Crashing-RDP-${VER}-Linux"
+          mkdir -p "$PKG_DIR" release-assets
+          cp -r app main.py requirements.txt README.md GUIA_DE_USUARIO.md LICENSE "$PKG_DIR/"
+          cp scripts/run-linux.sh "$PKG_DIR/run-linux.sh"
+          sed -i 's/\r$//' "$PKG_DIR/run-linux.sh"
+          chmod +x "$PKG_DIR/run-linux.sh"
+          zip -r "release-assets/Crashing-RDP-${VER}-Linux.zip" "$PKG_DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-zip
+          path: release-assets/*.zip
+
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package macOS ZIP
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          PKG_DIR="Crashing-RDP-${VER}-Mac"
+          mkdir -p "$PKG_DIR" release-assets
+          cp -r app main.py requirements.txt README.md GUIA_DE_USUARIO.md LICENSE "$PKG_DIR/"
+          cp scripts/Crashing-RDP.command "$PKG_DIR/Crashing-RDP.command"
+          sed -i '' 's/\r$//' "$PKG_DIR/Crashing-RDP.command" 2>/dev/null || true
+          chmod +x "$PKG_DIR/Crashing-RDP.command"
+          zip -r "release-assets/Crashing-RDP-${VER}-Mac.zip" "$PKG_DIR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-zip
+          path: release-assets/*.zip
+
+  publish-release:
+    needs: [build-windows, build-linux, build-mac]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all-assets/*.zip
