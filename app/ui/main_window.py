@@ -852,10 +852,12 @@ class MainWindow(QMainWindow):
         self.store.upsert(conn)
         tab = self._rdp_tabs.get(conn.id)
         if tab is not None:
-            tab.update_connection_alias(conn.name)
+            if hasattr(tab, "update_connection_alias"):
+                tab.update_connection_alias(conn.name)
             idx = self.workspace_tabs.indexOf(tab)
             if idx > 0:
-                self.workspace_tabs.setTabText(idx, f" {conn.name or conn.host}")
+                new_tab_lbl = f" [VNC] {conn.name or conn.host}" if conn.is_vnc else f" {conn.name or conn.host}"
+                self.workspace_tabs.setTabText(idx, new_tab_lbl)
         self._sync_all_views()
 
     def _toggle_maximize(self) -> None:
@@ -918,12 +920,14 @@ class MainWindow(QMainWindow):
                 self.status_board_view.stop_polling()
                 self.monitor_view.stop_monitoring()
                 for tab in self._rdp_tabs.values():
-                    tab.suspend_for_background()
+                    if hasattr(tab, "suspend_for_background"):
+                        tab.suspend_for_background()
             else:
                 # Restored from minimized: wake active view/tab cleanly
                 active_w = self.workspace_tabs.currentWidget()
                 for tab in self._rdp_tabs.values():
-                    tab.resume_from_background(tab is active_w)
+                    if hasattr(tab, "resume_from_background"):
+                        tab.resume_from_background(tab is active_w)
                 self._sync_frost_overlay()
                 if self.workspace_tabs.currentIndex() == 0 and self.home_stack.currentWidget() is self.status_board_view:
                     self.status_board_view.poll_now()
@@ -951,7 +955,7 @@ class MainWindow(QMainWindow):
 
     def _on_ctrl_f(self) -> None:
         w = self.workspace_tabs.currentWidget()
-        if isinstance(w, EmbeddedRdpTab):
+        if isinstance(w, (EmbeddedRdpTab, EmbeddedVncTab)):
             w.focus_shared_notes_filter()
         else:
             self.titlebar.search_input.setFocus()
@@ -985,7 +989,8 @@ class MainWindow(QMainWindow):
         if index == 0:
             # 1. Hide all RDP cross-process WS_CHILD windows asynchronously FIRST
             for tab in self._rdp_tabs.values():
-                tab.set_ax_visible(False)
+                if isinstance(tab, EmbeddedRdpTab):
+                    tab.set_ax_visible(False)
             # 2. Restore HUD translucency AFTER RDP children are hidden (prevents DWM WS_EX_LAYERED deadlock)
             if Colors.IS_AERO or Colors.IS_DARK_AERO:
                 self._translucency_timer.start()
@@ -1007,15 +1012,16 @@ class MainWindow(QMainWindow):
             self.monitor_view.stop_monitoring()
             # 1. Hide inactive RDP tabs asynchronously
             for tab in self._rdp_tabs.values():
-                if tab is not active_widget:
+                if tab is not active_widget and isinstance(tab, EmbeddedRdpTab):
                     tab.set_ax_visible(False)
             # 2. Force 100% opaque BEFORE showing the active RDP WS_CHILD (never toggle WS_EX_LAYERED while visible)
             if abs(self.windowOpacity() - 1.0) > 0.005:
                 self.setWindowOpacity(1.0)
-            # 3. Show the active RDP tab asynchronously
-            if isinstance(active_widget, EmbeddedRdpTab):
+            # 3. Show the active session tab
+            if isinstance(active_widget, (EmbeddedRdpTab, EmbeddedVncTab)):
                 self._refresh_view_theme_if_dirty(active_widget)
-                active_widget.set_ax_visible(True)
+                if isinstance(active_widget, EmbeddedRdpTab):
+                    active_widget.set_ax_visible(True)
                 self._selected_server_id = active_widget.conn.id
                 self.sidebar.select_server(active_widget.conn.id)
             self.sidebar.set_active("dashboard")

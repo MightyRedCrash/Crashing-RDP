@@ -417,9 +417,9 @@ class EmbeddedVncTab(QWidget):
         img: Optional[QImage] = self._client.snapshot_image()
         if img is None or img.isNull():
             return
-        thumb_path = self.store.thumbnail_path(self.conn.id)
+        thumb_path = self.store.thumbnail_path(self.conn)
         if img.save(str(thumb_path), "PNG"):
-            self.store.set_thumbnail(self.conn.id, thumb_path.name)
+            self.store.set_thumbnail_saved(self.conn.id)
             self.thumbnail_captured.emit(self.conn.id)
 
     def _on_local_clipboard_changed(self) -> None:
@@ -451,14 +451,66 @@ class EmbeddedVncTab(QWidget):
         menu.addAction(svg_icon("tag", Colors.ACCENT, 14), "Renombrar alias...", lambda: self.rename_requested.emit(self.conn.id))
         menu.exec(self.btn_tools.mapToGlobal(QPoint(0, self.btn_tools.height() + 4)))
 
+    def set_ax_visible(self, visible: bool) -> None:
+        """No-op compatibility method for MainWindow (VNC uses a pure Qt canvas)."""
+        return None
+
+    def suspend_for_background(self) -> None:
+        """No-op compatibility method when window is minimized."""
+        return None
+
+    def resume_from_background(self, is_active: bool) -> None:
+        if is_active:
+            self.canvas.update()
+
+    def update_connection_alias(self, new_alias: str) -> None:
+        self.conn.name = new_alias
+        if hasattr(self.notes_panel, "set_server_name"):
+            try:
+                self.notes_panel.set_server_name(new_alias)
+            except Exception:
+                pass
+
+    def focus_shared_notes_filter(self) -> None:
+        self.notes_panel.setVisible(True)
+        self.btn_notes.setChecked(True)
+        for attr in ("ed_search", "ed_filter", "search_edit", "txt_filter"):
+            w = getattr(self.notes_panel, attr, None)
+            if w is not None:
+                w.setFocus()
+                break
+
     def reconnect(self) -> None:
         self._start_client()
 
     def shutdown(self) -> None:
         self._shutting_down = True
         if self._connected:
-            self._capture_thumbnail()
+            try:
+                self._capture_thumbnail()
+            except Exception:
+                pass
+        try:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.dataChanged.disconnect(self._on_local_clipboard_changed)
+        except Exception:
+            pass
         if self._client is not None:
-            self._client.stop()
+            client = self._client
             self._client = None
+            for sig_name, slot in (
+                ("connected", self._on_connected),
+                ("disconnected", self._on_disconnected),
+                ("framebuffer_resized", self._on_fb_resized),
+                ("frame_updated", self.canvas.update),
+                ("clipboard_received", self._on_remote_clipboard),
+                ("auth_failed", self._on_auth_failed),
+            ):
+                try:
+                    getattr(client, sig_name).disconnect(slot)
+                except Exception:
+                    pass
+            self.canvas.set_client(None)
+            client.stop()
         return None
