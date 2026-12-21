@@ -1,6 +1,6 @@
-# Guía de Usuario — Crashing-RDP Versión 2.6.0
+# Guía de Usuario — Crashing-RDP Versión 2.6.1
 
-**Crashing-RDP** es una herramienta portable de administración de escritorios remotos (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
+**Crashing-RDP** es una herramienta portable de administración de escritorios remotos (**RDP** y **VNC / RFB**), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
 ---
 
@@ -15,13 +15,23 @@
 
 ---
 
-## 2. Conexión RDP y controles avanzados
+## 2. Conexión RDP / VNC y controles avanzados
 Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `RdpHost.exe` (WinForms AxHost sobre `mstscax.dll`) con DPI Per-Monitor V2 y ajuste automático de resolución.
 
 ### Pestañas arrastrables y grupos colapsables (estilo Chrome)
 - **Reordenar**: arrastrá cualquier pestaña RDP a la izquierda o derecha de otra para ordenarla a gusto (la pestaña **Inicio** queda fijada siempre primera).
 - **Agrupar**: soltá una pestaña sobre el **centro** de otra pestaña RDP (o sobre una etiqueta de grupo existente) para crear o ampliar un **grupo con color**. También podés usar clic derecho sobre una pestaña → *Agregar a nuevo grupo...* / *Agregar al grupo*.
 - **Minimizar / Expandir grupos**: hacé clic en la etiqueta de color del grupo para contraer o expandir sus pestañas manteniendo vivas las sesiones conectadas; doble clic para renombrar; clic derecho para renombrar, cambiar color, desagrupar o cerrar todo el grupo; arrastrá la etiqueta para mover el grupo entero.
+
+### Drag & Drop de archivos a sesiones RDP
+- **Guiño visual al arrastrar**: arrastrá cualquier archivo o carpeta desde tu PC directamente sobre la pestaña o la ventana remota; aparece un overlay translúcido con borde punteado celeste (**`⬇ Soltá aquí para transferir N archivo(s) a <servidor>`**) y se resalta la barra superior de la sesión.
+- **Barra de progreso en vivo**: al soltar los archivos, aparece una barra superior (encima del área remota para que nunca quede tapada) mostrando el porcentaje, archivo actual, velocidad (`MB/s`) y botón **Cancelar** (se oculta automáticamente tras `4.5 s` al finalizar).
+- **Motor híbrido SMB + Portapapeles RDP**: copia primero de forma directa al Escritorio remoto vía **SMB** (`\\servidor\C$\Users\<usuario>\Desktop`, `Administrator\Desktop` o `C:\Crashing-RDP-Transfers`) con renombrado automático no destructivo (`doc.pdf` → `doc (1).pdf`). Si el puerto `445` está bloqueado y el portapapeles está habilitado, envía automáticamente el listado por **portapapeles RDP (`Ctrl+V`)**.
+
+### Conexiones VNC (RFB) integradas
+- **Cómo crear una conexión VNC**: al agregar o editar un servidor (`+ Nueva` / `Ctrl+N`), elegí el protocolo **VNC** (puerto predeterminado `5900`). Las tarjetas muestran la insignia **VNC** y las pestañas se abren con el prefijo **`[VNC]`**.
+- **Controles incluidos**: ajuste automático de pantalla (*Smart Sizing*), envío de `Ctrl+Alt+Del`, sincronización de portapapeles, captura de miniatura, bloc de notas compartido y reconexión rápida.
+- **Optimizado para VPNs lentas**: transmisión asíncrona en segundo plano con coalescencia de movimientos del mouse, *keep-alive* TCP y cierre limpio sin bloquear la interfaz ni el listado de conexiones.
 
 ### Tecla Windows y atajos inteligentes (Local vs Remoto)
 - **Enrutamiento nativo (`KeyboardHookMode = 1`)**: al hacer clic dentro del escritorio remoto, `mstscax.dll` enruta de forma nativa la tecla **Windows**, `Win+R`, `Win+E`, `Win+D`, `Alt+Tab` y `Ctrl+Shift+Esc` directamente al servidor conectado, abriendo el Menú Inicio remoto sin trabas.
@@ -100,6 +110,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 - **Alertas por picos sostenidos (>5s)**: vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos a WhatsApp cuando **Procesador/CPU** o **Memoria RAM** superan su umbral de forma sostenida, informando siempre el **porcentaje real actual medido** y combinando picos simultáneos.
 - **Resúmenes programados**: permite programar envíos automáticos (por ejemplo todos los **lunes a las 09:00** con los promedios y picos de CPU/RAM del **fin de semana**, o cualquier día/período elegido) respaldados en el historial SQLite `data/metrics_history.db`, con botón **Enviar resumen ahora**.
 - **Pasarelas y seguridad**: soporta **CallMeBot** (validando respuesta real más allá de `HTTP 200`), **WhatsApp Cloud API (Meta)** y **Webhook JSON**, cifrando las claves/tokens en disco con Windows DPAPI.
+- **Múltiples líneas de destino (`+ Agregar línea`)**: podés agregar líneas adicionales de WhatsApp (ej. tu jefe o guardia) para recibir alertas y resúmenes en paralelo, con configuración independiente, botón **Probar** por línea y API keys cifradas con Windows DPAPI.
 - **Monitoreo continuo**: permanece activo mientras trabajás en sesiones RDP o minimizás Crashing-RDP.
 
 ---

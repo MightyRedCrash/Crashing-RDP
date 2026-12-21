@@ -26,23 +26,44 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
         "grid",
         f"""
 <h2>Bienvenido a Crashing-RDP {APP_VERSION}</h2>
-<p><b>Crashing-RDP</b> es un gestor portable de escritorio remoto (RDP), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.</p>
+<p><b>Crashing-RDP</b> es un gestor portable de escritorio remoto (<b>RDP</b> y <b>VNC / RFB</b>), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.</p>
 
 <h3>Primeros pasos</h3>
 <ul>
-  <li><b>Agregar servidor:</b> tocá <b>+ Nueva</b> en la barra superior (o <code>Ctrl+N</code>), completá <i>Nombre/Alias</i>, <i>Host o IP</i>, puerto (por defecto <code>3389</code>), grupo y credenciales opcionales.</li>
-  <li><b>Renombrar alias:</b> podés cambiar el nombre visible de cualquier conexión sin alterar su IP/host real desde el menú <code>⋮</code> de la tarjeta, clic derecho en <i>Favoritos</i> de la barra lateral o menú <code>⋮</code> dentro de una pestaña RDP (<b>Renombrar alias...</b>).</li>
+  <li><b>Agregar servidor:</b> tocá <b>+ Nueva</b> en la barra superior (o <code>Ctrl+N</code>), completá <i>Nombre/Alias</i>, <i>Protocolo</i> (<b>RDP</b> puerto <code>3389</code> o <b>VNC</b> puerto <code>5900</code>), <i>Host o IP</i>, grupo y credenciales opcionales.</li>
+  <li><b>Renombrar alias:</b> podés cambiar el nombre visible de cualquier conexión sin alterar su IP/host real desde el menú <code>⋮</code> de la tarjeta, clic derecho en <i>Favoritos</i> de la barra lateral o menú <code>⋮</code> dentro de una pestaña RDP/VNC (<b>Renombrar alias...</b>).</li>
   <li><b>Organización y búsqueda:</b> usá la barra de búsqueda superior (<code>Ctrl+F</code> en Inicio) para filtrar por alias, IP, usuario, grupo o notas. Marcá con ★ tus servidores frecuentes para tenerlos siempre en la barra lateral.</li>
+  <li><b>Exportar / Importar Perfil (<code>.crdp.txt</code>):</b> usá el botón de intercambio en la barra superior para llevar tu configuración completa (servidores, contraseñas, notas, diseño del Panel de Estado y Crashing-Alerts!) a otra PC en un archivo de texto cifrado con contraseña maestra, eligiendo modo <i>Combinar</i> o <i>Reemplazar</i> al importar.</li>
   <li><b>Portabilidad total:</b> toda tu configuración se guarda en la carpeta <code>data/</code> al lado de <code>Crashing-RDP.exe</code> (sin instalaciones ni cambios en el registro).</li>
 </ul>
 """,
     ),
     (
-        "2. Conexión RDP y controles",
+        "2. Conexiones RDP / VNC y controles",
         "monitor",
         """
 <h2>Sesiones RDP embebidas y controles avanzados</h2>
 <p>Al hacer clic en <b>Conectar</b>, cada servidor se abre en su propia pestaña integrada dentro de Crashing-RDP usando el motor nativo <code>RdpHost.exe</code> (WinForms AxHost sobre <code>mstscax.dll</code>) con escalado DPI Per-Monitor V2 y resolución dinámica.</p>
+
+<h3>Pestañas arrastrables y grupos colapsables (estilo Chrome)</h3>
+<ul>
+  <li><b>Reordenar:</b> arrastrá cualquier pestaña RDP/VNC hacia la izquierda o derecha de otra para ordenarla a gusto (la pestaña <b>Inicio</b> queda siempre fija al principio).</li>
+  <li><b>Agrupar:</b> soltá una pestaña sobre el <b>centro</b> de otra pestaña (o sobre una etiqueta de grupo existente) para crear o ampliar un <b>grupo con color</b>. También podés usar clic derecho sobre la pestaña → <i>Agregar a nuevo grupo...</i> / <i>Agregar al grupo</i>.</li>
+  <li><b>Minimizar / Expandir grupos:</b> hacé clic en la etiqueta de color del grupo para contraer o expandir sus pestañas manteniendo vivas las sesiones conectadas; doble clic para renombrar; clic derecho para renombrar, cambiar color, desagrupar o cerrar todo el grupo; arrastrá la etiqueta para mover el grupo completo.</li>
+</ul>
+
+<h3>Drag &amp; Drop de archivos a sesiones RDP</h3>
+<ul>
+  <li><b>Guiño visual al arrastrar:</b> arrastrá cualquier archivo o carpeta desde tu PC directamente sobre la pestaña o ventana remota; aparece un overlay translúcido con borde punteado celeste (<b>Soltá aquí para transferir...</b>) y se resalta la barra superior de la sesión.</li>
+  <li><b>Barra de progreso en vivo:</b> al soltar, se muestra el porcentaje, archivo actual, velocidad (<code>MB/s</code>) y botón <b>Cancelar</b> por encima del escritorio remoto (se oculta automáticamente tras <code>4.5 s</code> al completar).</li>
+  <li><b>Motor híbrido SMB + Portapapeles RDP:</b> copia directamente al Escritorio remoto vía <b>SMB</b> (<code>\\\\servidor\\C$</code>) con renombrado automático sin sobrescribir (<code>doc.pdf</code> → <code>doc (1).pdf</code>). Si el puerto <code>445</code> está bloqueado, utiliza automáticamente el portapapeles RDP (<code>Ctrl+V</code>).</li>
+</ul>
+
+<h3>Conexiones VNC (RFB) integradas</h3>
+<ul>
+  <li><b>Cómo agregar:</b> en <b>+ Nueva</b> (<code>Ctrl+N</code>), seleccioná el protocolo <b>VNC</b> (puerto predeterminado <code>5900</code>). Se identifica con la insignia <b>VNC</b> en la tarjeta y el prefijo <code>[VNC]</code> en la pestaña.</li>
+  <li><b>Funciones incluidas:</b> ajuste de pantalla (<i>Smart Sizing</i>), envío de <code>Ctrl+Alt+Del</code>, portapapeles sincronizado, miniatura, bloc de notas compartido y transmisión asíncrona con coalescencia de mouse pensada para VPNs lentas sin trabar la interfaz.</li>
+</ul>
 
 <h3>Tecla Windows y atajos inteligentes (Local vs Remoto)</h3>
 <ul>
@@ -171,6 +192,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
   <li><b>Porcentaje real medido:</b> cada mensaje comienza con <code>Mensaje automático enviado por Crashing Alerts!</code> e informa qué servidor superó qué recurso junto al <b>porcentaje real actual medido</b> (combinando CPU + RAM en un único mensaje cuando ambos picos coinciden).</li>
   <li><b>Monitoreo continuo:</b> sigue vigilando incluso mientras trabajás en pestañas RDP o minimizás Crashing-RDP.</li>
   <li><b>Pasarelas y seguridad:</b> soporta <b>CallMeBot</b> (validando confirmación real de encolado/envío), <b>WhatsApp Cloud API (Meta)</b> y <b>Webhook JSON</b>, con claves/tokens cifrados en disco vía <b>Windows DPAPI</b>.</li>
+  <li><b>Múltiples líneas de destino (<code>+ Agregar línea</code>):</b> podés cargar líneas adicionales de WhatsApp (por ejemplo tu jefe o guardia) para recibir alertas y resúmenes en paralelo. Cada línea se configura por separado, tiene su propio botón <b>Probar</b> y guarda su API key cifrada con Windows DPAPI.</li>
 </ul>
 
 <h3>Resúmenes programados (ej. lunes con promedios del fin de semana)</h3>
@@ -211,6 +233,13 @@ En el servidor: Enable-PSRemoting -Force</pre>
 <h3>Arquitectura anticongelamiento</h3>
 <ul>
   <li>Todos los hilos de monitoreo, ping, búsqueda y escaneo de puertos usan retiro asíncrono sin bloqueo: cambiar de servidor, detener pruebas o cerrar pestañas responde en <b>menos de 10 ms</b> incluso si un servidor remoto no responde o está detrás de un firewall.</li>
+</ul>
+
+<h3>Actualizaciones, idioma y cliente RDP predeterminado</h3>
+<ul>
+  <li><b>Auto-actualización desde GitHub (<code>Reiniciar para actualizar →</code> / <code>Restart to Update →</code>):</b> al iniciar, consulta GitHub Releases en segundo plano; si hay una versión nueva, muestra la píldora en la barra superior sin interrumpir tu trabajo. Al aceptarla, el actualizador oculto en <b>PowerShell UTF-8</b> descarga el ZIP oficial, reemplaza <code>Crashing-RDP.exe</code> y <code>_internal/</code> conservando intacta la carpeta <code>data/</code>, relanza la app y muestra un resumen clasificado (<b>Correcciones de bugs</b>, <b>Nuevas funciones / Features</b> y <b>Nuevos contenidos</b>).</li>
+  <li><b>Idioma Español / English con autodetección:</b> en el primer inicio detecta automáticamente el idioma del sistema operativo (<b>Español</b> si el SO está en español; <b>Inglés</b> en inglés u otros idiomas) y permite cambiar en vivo desde <i>Menú de Sistema → Idioma / Language</i>.</li>
+  <li><b>Aplicación RDP predeterminada de Windows (<code>.rdp</code> y <code>rdp://</code>):</b> desde <i>Menú de Sistema → Establecer como aplicación RDP predeterminada</i> podés asociar Crashing-RDP (previa confirmación y solicitud UAC) para que archivos <code>.rdp</code> y enlaces <code>rdp://</code> se abran directamente en una pestaña del gestor.</li>
 </ul>
 
 <h3>Atajos de teclado</h3>
