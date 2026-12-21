@@ -701,6 +701,10 @@ class MainWindow(QMainWindow):
         else:
             self.check_for_app_updates(manual=True)
 
+    def _restart_for_update(self) -> None:
+        self.close()
+        QTimer.singleShot(150, QApplication.quit)
+
     def _open_update_dialog(self, release: ReleaseInfo) -> None:
         def _skip_and_hide(ver: str) -> None:
             self.settings.set_skip_update_version(ver)
@@ -713,7 +717,7 @@ class MainWindow(QMainWindow):
             on_skip=_skip_and_hide,
             parent=self,
         )
-        dlg.restart_requested.connect(self.close)
+        dlg.restart_requested.connect(self._restart_for_update)
         dlg.exec()
         dlg.deleteLater()
 

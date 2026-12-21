@@ -678,6 +678,11 @@ class ChromeWorkspaceTabs(QWidget):
         if changed:
             self.currentChanged.emit(index)
 
+    def tabText(self, index: int) -> str:
+        if 0 <= index < len(self._tabs):
+            return self._tabs[index].text
+        return ""
+
     def setTabText(self, index: int, text: str) -> None:
         if 0 <= index < len(self._tabs):
             self._tabs[index].text = text
