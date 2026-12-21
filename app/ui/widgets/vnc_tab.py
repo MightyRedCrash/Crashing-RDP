@@ -79,6 +79,8 @@ class _VncCanvas(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._client: Optional[VncClient] = None
+        self._cached_image: Optional[QImage] = None
+        self._frame_dirty: bool = False
         self._smart_sizing: bool = True
         self._btn_mask: int = 0
         self._target_rect: QRect = QRect()
@@ -88,6 +90,12 @@ class _VncCanvas(QWidget):
 
     def set_client(self, client: Optional[VncClient]) -> None:
         self._client = client
+        self._cached_image = None
+        self._frame_dirty = client is not None
+        self.update()
+
+    def on_frame_updated(self) -> None:
+        self._frame_dirty = True
         self.update()
 
     def set_smart_sizing(self, enabled: bool) -> None:
@@ -124,7 +132,12 @@ class _VncCanvas(QWidget):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(Colors.BG_BASE))
         if self._client is not None:
-            img = self._client.snapshot_image()
+            if self._frame_dirty or self._cached_image is None:
+                snap = self._client.snapshot_image()
+                if snap is not None and not snap.isNull():
+                    self._cached_image = snap
+                self._frame_dirty = False
+            img = self._cached_image
             if img is not None and not img.isNull():
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._smart_sizing)
                 self._target_rect = self._compute_target_rect(img.width(), img.height())
@@ -362,7 +375,7 @@ class EmbeddedVncTab(QWidget):
         client.connected.connect(self._on_connected)
         client.disconnected.connect(self._on_disconnected)
         client.framebuffer_resized.connect(self._on_fb_resized)
-        client.frame_updated.connect(self.canvas.update)
+        client.frame_updated.connect(self.canvas.on_frame_updated)
         client.clipboard_received.connect(self._on_remote_clipboard)
         client.auth_failed.connect(self._on_auth_failed)
         self._client = client
@@ -503,7 +516,7 @@ class EmbeddedVncTab(QWidget):
                 ("connected", self._on_connected),
                 ("disconnected", self._on_disconnected),
                 ("framebuffer_resized", self._on_fb_resized),
-                ("frame_updated", self.canvas.update),
+                ("frame_updated", self.canvas.on_frame_updated),
                 ("clipboard_received", self._on_remote_clipboard),
                 ("auth_failed", self._on_auth_failed),
             ):

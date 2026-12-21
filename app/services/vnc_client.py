@@ -9,9 +9,11 @@ Supports:
 
 from __future__ import annotations
 
+from collections import deque
 import socket
 import struct
 import threading
+import time
 import zlib
 from typing import Optional
 
@@ -220,6 +222,12 @@ class VncClient(QObject):
         self._sock: Optional[socket.socket] = None
         self._send_lock = threading.Lock()
         self._fb_lock = threading.Lock()
+        self._tx_cond = threading.Condition()
+        self._tx_queue: deque[bytes] = deque()
+        self._pending_pointer: Optional[bytes] = None
+        self._tx_thread: Optional[threading.Thread] = None
+        self._last_frame_emit: float = 0.0
+        self._frame_emit_interval: float = 0.028  # ~35 fps max
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -236,8 +244,47 @@ class VncClient(QObject):
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
+    def _start_tx_thread(self) -> None:
+        if self._tx_thread is not None:
+            return
+        self._tx_thread = threading.Thread(target=self._tx_loop, daemon=True)
+        self._tx_thread.start()
+
+    def _tx_loop(self) -> None:
+        while not self._stop_event.is_set():
+            batch: list[bytes] = []
+            with self._tx_cond:
+                while not self._stop_event.is_set() and not self._tx_queue and self._pending_pointer is None:
+                    self._tx_cond.wait(timeout=0.5)
+                if self._stop_event.is_set():
+                    break
+                while self._tx_queue:
+                    batch.append(self._tx_queue.popleft())
+                if self._pending_pointer is not None:
+                    batch.append(self._pending_pointer)
+                    self._pending_pointer = None
+            for pkt in batch:
+                if self._stop_event.is_set():
+                    break
+                self._send_all(pkt)
+
+    def _enqueue_tx(self, data: bytes, flush_pointer: bool = False) -> None:
+        if self._stop_event.is_set():
+            return
+        with self._tx_cond:
+            if flush_pointer and self._pending_pointer is not None:
+                self._tx_queue.append(self._pending_pointer)
+                self._pending_pointer = None
+            if len(self._tx_queue) < 256:
+                self._tx_queue.append(data)
+            self._tx_cond.notify()
+
     def stop(self) -> None:
         self._stop_event.set()
+        with self._tx_cond:
+            self._tx_queue.clear()
+            self._pending_pointer = None
+            self._tx_cond.notify_all()
         sock = self._sock
         if sock is not None:
             try:
@@ -279,17 +326,25 @@ class VncClient(QObject):
             self.width,
             self.height,
         )
-        self._send_all(pkt)
+        self._enqueue_tx(pkt)
 
     def send_key_event(self, keysym: int, down: bool) -> None:
         pkt = struct.pack("!BBxxI", 4, 1 if down else 0, keysym & 0xFFFFFFFF)
-        self._send_all(pkt)
+        self._enqueue_tx(pkt, flush_pointer=True)
 
     def send_pointer_event(self, x: int, y: int, button_mask: int) -> None:
         cx = max(0, min(max(0, self.width - 1), int(x)))
         cy = max(0, min(max(0, self.height - 1), int(y)))
-        pkt = struct.pack("!BBHH", 5, button_mask & 0xFF, cx, cy)
-        self._send_all(pkt)
+        mask = button_mask & 0xFF
+        pkt = struct.pack("!BBHH", 5, mask, cx, cy)
+        if mask == 0:
+            if self._stop_event.is_set():
+                return
+            with self._tx_cond:
+                self._pending_pointer = pkt
+                self._tx_cond.notify()
+        else:
+            self._enqueue_tx(pkt, flush_pointer=True)
 
     def send_ctrl_alt_del(self) -> None:
         for ks in (0xFFE3, 0xFFE9, 0xFFFF):  # Ctrl, Alt, Delete
@@ -300,7 +355,7 @@ class VncClient(QObject):
     def send_cut_text(self, text: str) -> None:
         raw = (text or "").encode("latin-1", errors="replace")
         pkt = struct.pack("!BxxxI", 6, len(raw)) + raw
-        self._send_all(pkt)
+        self._enqueue_tx(pkt)
 
     # -- Socket helpers --
 
@@ -310,7 +365,10 @@ class VncClient(QObject):
         while len(buf) < n:
             if self._stop_event.is_set():
                 raise ConnectionAbortedError("Stopped")
-            chunk = self._sock.recv(n - len(buf))
+            try:
+                chunk = self._sock.recv(n - len(buf))
+            except socket.timeout:
+                continue
             if not chunk:
                 raise ConnectionResetError("El servidor cerró la conexión VNC.")
             buf.extend(chunk)
@@ -322,8 +380,12 @@ class VncClient(QObject):
         reason = "Sesión VNC finalizada."
         try:
             self._sock = socket.create_connection((self.host, int(self.port or 5900)), timeout=12.0)
-            self._sock.settimeout(None)
+            self._sock.settimeout(2.0)
             self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            try:
+                self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            except OSError:
+                pass
 
             # 1. ProtocolVersion handshake
             ver = self._recv_exact(12)
@@ -418,6 +480,7 @@ class VncClient(QObject):
             encs = (16, 5, 2, 1, 0, -223)
             self._send_all(struct.pack("!BxH", 2, len(encs)) + struct.pack(f"!{len(encs)}i", *encs))
 
+            self._start_tx_thread()
             self.connected.emit(self.width, self.height, self.desktop_name)
             self.request_update(incremental=False)
 
@@ -452,6 +515,11 @@ class VncClient(QObject):
         except Exception as exc:
             reason = str(exc)
         finally:
+            self._stop_event.set()
+            with self._tx_cond:
+                self._tx_queue.clear()
+                self._pending_pointer = None
+                self._tx_cond.notify_all()
             if self._sock is not None:
                 try:
                     self._sock.close()
@@ -491,7 +559,10 @@ class VncClient(QObject):
             else:
                 raise ValueError(f"Encoding VNC no soportado: {enc}")
 
-        self.frame_updated.emit()
+        now_m = time.monotonic()
+        if now_m - self._last_frame_emit >= self._frame_emit_interval:
+            self._last_frame_emit = now_m
+            self.frame_updated.emit()
         self.request_update(incremental=True)
 
     def _blit_raw(self, x: int, y: int, w: int, h: int, raw: bytes) -> None:
