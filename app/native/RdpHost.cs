@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -299,6 +301,90 @@ namespace CrashingRdpHost
         }
     }
 
+    internal sealed class DropOverlayForm : Form
+    {
+        private int _fileCount = 1;
+        private readonly string _hostLabel;
+
+        public DropOverlayForm(string hostLabel)
+        {
+            _hostLabel = string.IsNullOrEmpty(hostLabel) ? "el servidor" : hostLabel;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Color.FromArgb(10, 18, 30);
+            Opacity = 0.86;
+            AllowDrop = true;
+            DoubleBuffered = true;
+            TopMost = false;
+        }
+
+        public void SetFileCount(int count)
+        {
+            _fileCount = Math.Max(1, count);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            if (w < 40 || h < 40) return;
+
+            using (var bgBrush = new SolidBrush(Color.FromArgb(220, 10, 18, 30)))
+            {
+                g.FillRectangle(bgBrush, 0, 0, w, h);
+            }
+
+            using (var pen = new Pen(Color.FromArgb(255, 56, 189, 248), 3f))
+            {
+                pen.DashStyle = DashStyle.Dash;
+                g.DrawRectangle(pen, 14, 14, Math.Max(1, w - 28), Math.Max(1, h - 28));
+            }
+
+            string plural = _fileCount == 1 ? "archivo" : "archivos";
+            string mainText = "⬇ Soltá aquí para transferir " + _fileCount + " " + plural + " a " + _hostLabel;
+            string subText = "Transferencia directa al Escritorio remoto (o portapapeles RDP Ctrl+V)";
+
+            int boxW = Math.Min(Math.Max(320, w - 80), 620);
+            int boxH = 104;
+            int bx = (w - boxW) / 2;
+            int by = (h - boxH) / 2;
+            var rect = new Rectangle(bx, by, boxW, boxH);
+
+            using (var path = new GraphicsPath())
+            {
+                int r = 14;
+                int d = r * 2;
+                path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+                path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+                path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+                path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+
+                using (var cardBrush = new SolidBrush(Color.FromArgb(245, 17, 24, 39)))
+                using (var cardPen = new Pen(Color.FromArgb(255, 56, 189, 248), 2f))
+                {
+                    g.FillPath(cardBrush, path);
+                    g.DrawPath(cardPen, path);
+                }
+            }
+
+            using (var titleFont = new Font("Segoe UI", 13.5f, FontStyle.Bold))
+            using (var subFont = new Font("Segoe UI", 9.5f, FontStyle.Regular))
+            using (var titleBrush = new SolidBrush(Color.FromArgb(240, 249, 255)))
+            using (var subBrush = new SolidBrush(Color.FromArgb(148, 163, 184)))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.DrawString(mainText, titleFont, titleBrush, new RectangleF(bx + 14, by + 16, boxW - 28, 42), sf);
+                g.DrawString(subText, subFont, subBrush, new RectangleF(bx + 14, by + 58, boxW - 28, 28), sf);
+            }
+        }
+    }
+
     public sealed class EmbeddedRdpForm : Form
     {
         private static readonly string[] RdpClsids = new[]
@@ -367,6 +453,7 @@ namespace CrashingRdpHost
         private int _lastAppliedW;
         private int _lastAppliedH;
         private readonly System.Windows.Forms.Timer _parentGuard;
+        private DropOverlayForm _dropOverlay;
 
         public EmbeddedRdpForm(IntPtr parentHwnd)
         {
@@ -392,6 +479,7 @@ namespace CrashingRdpHost
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.FromArgb(11, 13, 18);
+            AllowDrop = true;
 
             int initX = 0;
             int initY = 0;
@@ -472,9 +560,154 @@ namespace CrashingRdpHost
             _kbdProc = KeyboardHookCallback;
             _mouseProc = MouseHookCallback;
 
+            _dropOverlay = new DropOverlayForm(_host);
+            WireDragDrop(this);
+            WireDragDrop(_dropOverlay);
+
             CreateRdpControl();
             InstallInputHooks();
             StartCommandReader();
+        }
+
+        private static string JsonEscape(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u" + ((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private void ShowDropOverlay(int count)
+        {
+            if (_quitting || _dropOverlay == null || _dropOverlay.IsDisposed || !Visible)
+                return;
+            _dropOverlay.SetFileCount(count);
+            Rectangle r = Bounds;
+            _dropOverlay.Bounds = r;
+            if (!_dropOverlay.Visible)
+            {
+                try { _dropOverlay.Show(this); } catch { }
+            }
+            try { _dropOverlay.BringToFront(); } catch { }
+        }
+
+        private void HideDropOverlay()
+        {
+            if (_dropOverlay != null && !_dropOverlay.IsDisposed && _dropOverlay.Visible)
+            {
+                try { _dropOverlay.Hide(); } catch { }
+            }
+        }
+
+        private void WireDragDrop(Control ctrl)
+        {
+            if (ctrl == null) return;
+            ctrl.AllowDrop = true;
+            ctrl.DragEnter += (s, e) =>
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Effect = DragDropEffects.Copy;
+                    var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    int cnt = files != null ? files.Length : 1;
+                    ShowDropOverlay(cnt);
+                    Emit("{\"event\":\"drag_enter\",\"count\":" + cnt + "}");
+                }
+                else
+                {
+                    e.Effect = DragDropEffects.None;
+                }
+            };
+            ctrl.DragOver += (s, e) =>
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+                    e.Effect = DragDropEffects.Copy;
+            };
+            ctrl.DragLeave += (s, e) =>
+            {
+                Point cursor = Cursor.Position;
+                if (!Bounds.Contains(cursor))
+                {
+                    HideDropOverlay();
+                    Emit("{\"event\":\"drag_leave\"}");
+                }
+            };
+            ctrl.DragDrop += (s, e) =>
+            {
+                HideDropOverlay();
+                if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop))
+                    return;
+                var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files == null || files.Length == 0)
+                    return;
+                var sb = new StringBuilder();
+                sb.Append("{\"event\":\"files_dropped\",\"paths\":[");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append('"').Append(JsonEscape(files[i])).Append('"');
+                }
+                sb.Append("]}");
+                Emit(sb.ToString());
+            };
+        }
+
+        private void ApplyClipboardFilesAndPaste(string b64Payload)
+        {
+            try
+            {
+                byte[] raw = Convert.FromBase64String(b64Payload);
+                string text = Encoding.UTF8.GetString(raw);
+                var lines = text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                var col = new StringCollection();
+                foreach (string line in lines)
+                {
+                    if (File.Exists(line) || Directory.Exists(line))
+                        col.Add(line);
+                }
+                if (col.Count == 0)
+                    return;
+                Clipboard.SetFileDropList(col);
+                IntPtr target = FindInputHwnd();
+                if (target != IntPtr.Zero)
+                {
+                    try { NativeMethods.SetFocus(target); } catch { }
+                }
+                // Wait briefly for rdpclip.exe to advertise file list, then send Ctrl+V
+                var tPaste = new System.Windows.Forms.Timer { Interval = 260 };
+                tPaste.Tick += (s, e) =>
+                {
+                    tPaste.Stop();
+                    tPaste.Dispose();
+                    if (_quitting || !_connected) return;
+                    SendRdpScancodes(
+                        new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE },
+                        new int[]
+                        {
+                            PackKeyData(0x1D, false, false, false), // LControl down
+                            PackKeyData(0x2F, false, false, false), // V down
+                            PackKeyData(0x2F, false, true, false),  // V up
+                            PackKeyData(0x1D, false, true, false)   // LControl up
+                        }
+                    );
+                };
+                tPaste.Start();
+            }
+            catch { }
         }
 
         private void InstallInputHooks()
@@ -513,6 +746,11 @@ namespace CrashingRdpHost
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            HideDropOverlay();
+            if (_dropOverlay != null && !_dropOverlay.IsDisposed)
+            {
+                try { _dropOverlay.Dispose(); } catch { }
+            }
             ReleaseStuckRemoteModifiers();
             UninstallInputHooks();
             base.OnFormClosed(e);
@@ -975,6 +1213,7 @@ namespace CrashingRdpHost
                     if (ax.Ocx != null)
                     {
                         _ax = ax;
+                        WireDragDrop(_ax);
                         _ax.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
                         var sink = new RdpEventSink(
                             Emit,
@@ -1005,6 +1244,7 @@ namespace CrashingRdpHost
                                     {
                                         BeginInvoke(new Action(() =>
                                         {
+                                            HideDropOverlay();
                                             SetRemoteFocused(false);
                                             UninstallInputHooks();
                                         }));
@@ -1281,6 +1521,7 @@ namespace CrashingRdpHost
                 }
                 else if (cmd == "HIDE")
                 {
+                    HideDropOverlay();
                     SetRemoteFocused(false);
                     UninstallInputHooks();
                     Visible = false;
@@ -1292,6 +1533,7 @@ namespace CrashingRdpHost
                 }
                 else if (cmd == "MINIMIZE_OFFSCREEN")
                 {
+                    HideDropOverlay();
                     SetRemoteFocused(false);
                     UninstallInputHooks();
                     if (!_isOffscreenMinimized && Left > -20000 && Top > -20000)
@@ -1364,6 +1606,20 @@ namespace CrashingRdpHost
                 else if (cmd.StartsWith("CAPTURE:"))
                 {
                     CapturePng(cmd.Substring(8).Trim());
+                }
+                else if (cmd.StartsWith("SHOW_DROP_OVERLAY:"))
+                {
+                    int dc = 1;
+                    int.TryParse(cmd.Substring(18).Trim(), out dc);
+                    ShowDropOverlay(dc);
+                }
+                else if (cmd == "HIDE_DROP_OVERLAY")
+                {
+                    HideDropOverlay();
+                }
+                else if (cmd.StartsWith("SET_CLIPBOARD_FILES:"))
+                {
+                    ApplyClipboardFilesAndPaste(cmd.Substring(20).Trim());
                 }
                 else if (cmd == "QUIT")
                 {

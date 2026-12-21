@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import json
 import os
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QProgressBar,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -42,6 +44,8 @@ from PySide6.QtWidgets import (
 from app.core.models import ServerConnection
 from app.core.paths import resource_path
 from app.core.storage import ConnectionStore
+from app.core.thread_utils import retire_worker
+from app.services.rdp_file_transfer import RdpFileTransferWorker
 from app.services.rdp_launcher import (
     build_freerdp_command,
     detect_unix_rdp_client,
@@ -228,6 +232,15 @@ class EmbeddedRdpTab(QWidget):
         self._connected = False
         self._connected_once = False
         self._remote_focused = False
+        self._transfer_worker: Optional[RdpFileTransferWorker] = None
+        self._pending_clipboard_paths: list[str] = []
+        self._drag_highlight = False
+        self._pre_drag_status_text = ""
+        self._transfer_hide_timer = QTimer(self)
+        self._transfer_hide_timer.setSingleShot(True)
+        self._transfer_hide_timer.setInterval(4500)
+        self._transfer_hide_timer.timeout.connect(self._hide_transfer_bar)
+        self.setAcceptDrops(True)
         self._manual_capture_pending = False
         self._last_clip_text: str = ""
         self._filter_installed = False
@@ -353,6 +366,39 @@ class EmbeddedRdpTab(QWidget):
         el.addWidget(btn_retry_creds)
         root.addWidget(self.error_bar)
 
+        # Inline non-blocking Drag & Drop file transfer progress bar (placed above splitter so RdpHost never covers it)
+        self.transfer_bar = QFrame()
+        self.transfer_bar.setFixedHeight(34)
+        self.transfer_bar.setVisible(False)
+        tl = QHBoxLayout(self.transfer_bar)
+        tl.setContentsMargins(12, 3, 10, 3)
+        tl.setSpacing(10)
+
+        self.lbl_transfer = QLabel("")
+        self.lbl_transfer.setMinimumWidth(140)
+        tl.addWidget(self.lbl_transfer, 2)
+
+        self.pb_transfer = QProgressBar()
+        self.pb_transfer.setRange(0, 100)
+        self.pb_transfer.setValue(0)
+        self.pb_transfer.setFixedHeight(12)
+        self.pb_transfer.setTextVisible(True)
+        tl.addWidget(self.pb_transfer, 2)
+
+        self.lbl_transfer_speed = QLabel("")
+        self.lbl_transfer_speed.setObjectName("Mono")
+        self.lbl_transfer_speed.setFixedWidth(74)
+        self.lbl_transfer_speed.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        tl.addWidget(self.lbl_transfer_speed)
+
+        self.btn_transfer_cancel = QPushButton("Cancelar")
+        self.btn_transfer_cancel.setFixedHeight(22)
+        self.btn_transfer_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_transfer_cancel.clicked.connect(self._cancel_or_hide_transfer)
+        tl.addWidget(self.btn_transfer_cancel)
+
+        root.addWidget(self.transfer_bar)
+
         # Horizontal splitter: [RDP Canvas / Info] | [Collapsible Shared Notes & Clipboard History Drawer]
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
         self._splitter.setChildrenCollapsible(False)
@@ -425,9 +471,17 @@ class EmbeddedRdpTab(QWidget):
         QTimer.singleShot(140, lambda: self.connect_rdp(prompt_if_empty=True))
 
     def refresh_theme(self) -> None:
-        self._session_bar.setStyleSheet(
-            f"QFrame {{ background-color: {Colors.BG_TITLEBAR}; "
-            f"border-bottom: 1px solid {Colors.BORDER_SUBTLE}; }}"
+        self._apply_session_bar_style(self._drag_highlight)
+        self.transfer_bar.setStyleSheet(
+            f"QFrame {{ background-color: {Colors.BG_ELEVATED}; "
+            f"border-bottom: 1px solid {Colors.CYAN}; }}"
+        )
+        self.lbl_transfer.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_PRIMARY}; font-weight: 500;")
+        self.lbl_transfer_speed.setStyleSheet(f"font-size: 11px; color: {Colors.CYAN};")
+        self.pb_transfer.setStyleSheet(
+            f"QProgressBar {{ background-color: {Colors.BG_BASE}; border: 1px solid {Colors.BORDER}; "
+            f"border-radius: 5px; text-align: center; font-size: 9.5px; color: {Colors.TEXT_PRIMARY}; }}"
+            f"QProgressBar::chunk {{ background-color: {Colors.CYAN}; border-radius: 4px; }}"
         )
         self.lbl_status.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
         self.rdp_host.setStyleSheet(f"background-color: {Colors.BG_BASE};")
@@ -441,6 +495,150 @@ class EmbeddedRdpTab(QWidget):
         self._style_keepalive_button()
         self._style_suspend_min_button()
         self.notes_panel.refresh_theme()
+
+    def _apply_session_bar_style(self, highlight: bool) -> None:
+        if highlight:
+            self._session_bar.setStyleSheet(
+                f"QFrame {{ background-color: {Colors.BG_ELEVATED}; "
+                f"border: 1px solid {Colors.CYAN}; border-bottom: 2px solid {Colors.CYAN}; }}"
+            )
+        else:
+            self._session_bar.setStyleSheet(
+                f"QFrame {{ background-color: {Colors.BG_TITLEBAR}; "
+                f"border-bottom: 1px solid {Colors.BORDER_SUBTLE}; }}"
+            )
+
+    def _set_drag_visual(self, active: bool, count: int = 0) -> None:
+        if active == self._drag_highlight:
+            if active and count > 0:
+                self.lbl_status.setText(f"⬇ Soltá para transferir {count} archivo(s) a {self.conn.host}...")
+            return
+        self._drag_highlight = active
+        self._apply_session_bar_style(active)
+        if active:
+            self._pre_drag_status_text = self.lbl_status.text()
+            cnt = max(1, count)
+            self.lbl_status.setText(f"⬇ Soltá para transferir {cnt} archivo(s) a {self.conn.host}...")
+            self.lbl_status.setStyleSheet(f"font-size: 11.5px; color: {Colors.CYAN}; font-weight: 700;")
+        else:
+            if self._pre_drag_status_text:
+                self.lbl_status.setText(self._pre_drag_status_text)
+                self._pre_drag_status_text = ""
+            self.lbl_status.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
+
+    def dragEnterEvent(self, event) -> None:
+        md = event.mimeData()
+        if md is not None and md.hasUrls():
+            local_paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile() and u.toLocalFile()]
+            if local_paths:
+                event.acceptProposedAction()
+                self._set_drag_visual(True, len(local_paths))
+                if _IS_WINDOWS and self._child_hwnd:
+                    self._send_cmd(f"SHOW_DROP_OVERLAY:{len(local_paths)}")
+                return
+        event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:
+        self._set_drag_visual(False)
+        if _IS_WINDOWS and self._child_hwnd:
+            self._send_cmd("HIDE_DROP_OVERLAY")
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        self._set_drag_visual(False)
+        if _IS_WINDOWS and self._child_hwnd:
+            self._send_cmd("HIDE_DROP_OVERLAY")
+        md = event.mimeData()
+        if md is not None and md.hasUrls():
+            local_paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile() and u.toLocalFile()]
+            if local_paths:
+                event.acceptProposedAction()
+                self._start_file_transfer(local_paths)
+                return
+        event.ignore()
+
+    def _start_file_transfer(
+        self,
+        paths: list[str],
+        override_dest_dir: Optional[Path] = None,
+        smb_port_override: Optional[bool] = None,
+    ) -> None:
+        clean_paths = [str(p) for p in paths if p and os.path.exists(p)]
+        if not clean_paths:
+            return
+        if self._transfer_worker is not None:
+            retire_worker(
+                self._transfer_worker,
+                self._transfer_worker.progress_updated,
+                self._transfer_worker.transfer_finished,
+            )
+            self._transfer_worker = None
+
+        self._transfer_hide_timer.stop()
+        self._pending_clipboard_paths = list(clean_paths)
+        self.lbl_transfer.setText(f"Preparando transferencia de {len(clean_paths)} elemento(s)...")
+        self.pb_transfer.setRange(0, 100)
+        self.pb_transfer.setValue(0)
+        self.lbl_transfer_speed.setText("")
+        self.btn_transfer_cancel.setText("Cancelar")
+        self.transfer_bar.setVisible(True)
+        QTimer.singleShot(20, self._sync_size)
+
+        wk = RdpFileTransferWorker(
+            self.conn,
+            clean_paths,
+            override_dest_dir=override_dest_dir,
+            smb_port_override=smb_port_override,
+            parent=self,
+        )
+        self._transfer_worker = wk
+        wk.progress_updated.connect(self._on_transfer_progress)
+        wk.transfer_finished.connect(self._on_transfer_finished)
+        wk.start()
+
+    def _on_transfer_progress(self, pct: int, name: str, speed: str) -> None:
+        if self._shutting_down:
+            return
+        self.pb_transfer.setValue(max(0, min(100, pct)))
+        if name:
+            self.lbl_transfer.setText(f"Transfiriendo: {name}")
+        if speed:
+            self.lbl_transfer_speed.setText(speed)
+
+    def _on_transfer_finished(self, ok: bool, mode: str, msg: str) -> None:
+        if self._shutting_down:
+            return
+        self._transfer_worker = None
+        if mode == "clipboard_fallback" and self._pending_clipboard_paths:
+            payload = "\n".join(self._pending_clipboard_paths).encode("utf-8")
+            b64 = base64.b64encode(payload).decode("ascii")
+            self._send_cmd(f"SET_CLIPBOARD_FILES:{b64}")
+            self.pb_transfer.setValue(100)
+            self.lbl_transfer.setText("✓ Archivo(s) enviado(s) por portapapeles RDP (Ctrl+V)")
+            self.lbl_transfer_speed.setText("RDP")
+        elif ok:
+            self.pb_transfer.setValue(100)
+            self.lbl_transfer.setText(msg)
+            self.lbl_transfer_speed.setText("OK")
+        else:
+            self.lbl_transfer.setText(msg)
+            self.lbl_transfer_speed.setText("ERR" if mode == "error" else "")
+        self.btn_transfer_cancel.setText("Cerrar")
+        self._pending_clipboard_paths = []
+        self._transfer_hide_timer.start()
+
+    def _cancel_or_hide_transfer(self) -> None:
+        if self._transfer_worker is not None and self._transfer_worker.isRunning():
+            self._transfer_worker.stop()
+            self.lbl_transfer.setText("Cancelando transferencia...")
+            return
+        self._hide_transfer_bar()
+
+    def _hide_transfer_bar(self) -> None:
+        self._transfer_hide_timer.stop()
+        if self.transfer_bar.isVisible():
+            self.transfer_bar.setVisible(False)
+            QTimer.singleShot(20, self._sync_size)
 
     def _style_keepalive_button(self) -> None:
         active = self.btn_keepalive.isChecked()
@@ -1001,6 +1199,15 @@ class EmbeddedRdpTab(QWidget):
         elif kind == "focus_changed":
             self._remote_focused = bool(ev.get("remote"))
             self._style_kbd_button()
+        elif kind == "drag_enter":
+            self._set_drag_visual(True, int(ev.get("count") or 1))
+        elif kind == "drag_leave":
+            self._set_drag_visual(False)
+        elif kind == "files_dropped":
+            self._set_drag_visual(False)
+            raw_paths = ev.get("paths") or []
+            if isinstance(raw_paths, list) and raw_paths:
+                self._start_file_transfer([str(p) for p in raw_paths])
         elif kind == "connecting":
             self._set_state("Conectando...", Colors.WARNING)
         elif kind == "connected":
@@ -1429,6 +1636,14 @@ class EmbeddedRdpTab(QWidget):
         self._clip_poll_timer.stop()
         self._thumb_timer.stop()
         self._resize_sync_timer.stop()
+        self._transfer_hide_timer.stop()
+        if self._transfer_worker is not None:
+            retire_worker(
+                self._transfer_worker,
+                self._transfer_worker.progress_updated,
+                self._transfer_worker.transfer_finished,
+            )
+            self._transfer_worker = None
         if self._filter_installed:
             app = QApplication.instance()
             if app is not None:

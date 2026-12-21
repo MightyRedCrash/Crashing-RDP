@@ -5,6 +5,8 @@ data/
 # Build artifacts & compiled portable packages
 build/
 dist/
+deploys/
+legacy/
 Crashing-RDP-Portable/
 Productivo/
 *.zip
