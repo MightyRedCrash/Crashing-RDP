@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -20,11 +27,24 @@ from PySide6.QtWidgets import (
 from app.core.i18n import tr
 from app.core.models import DiskMetric, ServerConnection, SystemMetrics, format_net_rate
 from app.core.thread_utils import retire_worker
-from app.services.monitor_service import MonitorWorker
+from app.services.monitor_service import MonitorWorker, ProcessInfo, ProcessListWorker
 from app.ui.theme import Colors, svg_icon
 from app.ui.widgets.charts import DonutGaugeWidget, SparklineWidget
 from app.ui.widgets.flow_layout import WrapFlowLayout
 from app.ui.widgets.timer_control import RefreshTimerControl
+
+
+class _NumericTableItem(QTableWidgetItem):
+    """QTableWidgetItem that sorts numerically using a float key."""
+
+    def __init__(self, text: str, sort_value: float) -> None:
+        super().__init__(text)
+        self._sort_value = float(sort_value)
+
+    def __lt__(self, other) -> bool:
+        if isinstance(other, _NumericTableItem):
+            return self._sort_value < other._sort_value
+        return super().__lt__(other)
 
 
 class MonitorView(QWidget):
@@ -37,6 +57,10 @@ class MonitorView(QWidget):
         self._servers: list[ServerConnection] = []
         self._active_conn: Optional[ServerConnection] = None
         self._worker: Optional[MonitorWorker] = None
+        self._proc_worker: Optional[ProcessListWorker] = None
+        self._processes: list[ProcessInfo] = []
+        self._last_proc_fetch: float = 0.0
+        self._proc_source: str = "--"
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 12)
@@ -256,6 +280,65 @@ class MonitorView(QWidget):
         dl.addLayout(self.disks_list_layout)
         cl.addWidget(self.disks_card)
 
+        # Row 4: Live running processes & resource consumption (Excel, Great Plains / Dynamics, SQL, etc.)
+        self.proc_card = QFrame()
+        self.proc_card.setObjectName("MetricCard")
+        pl = QVBoxLayout(self.proc_card)
+        pl.setContentsMargins(16, 14, 16, 14)
+        pl.setSpacing(10)
+
+        proc_hdr_row = WrapFlowLayout(None, margin=0, h_spacing=8, v_spacing=6)
+        self.proc_hdr = QLabel(tr("PROCESOS EN EJECUCIÓN", "RUNNING PROCESSES"))
+        self.proc_hdr.setObjectName("SectionLabel")
+        proc_hdr_row.addWidget(self.proc_hdr)
+
+        self.lbl_proc_meta = QLabel(tr("0 procesos · --", "0 processes · --"))
+        self.lbl_proc_meta.setObjectName("Mono")
+        proc_hdr_row.addWidget(self.lbl_proc_meta)
+
+        self.ed_proc_filter = QLineEdit()
+        self.ed_proc_filter.setMinimumWidth(190)
+        self.ed_proc_filter.setMaximumWidth(300)
+        self.ed_proc_filter.setClearButtonEnabled(True)
+        self.ed_proc_filter.setPlaceholderText(
+            tr("Filtrar proceso (ej: excel, dynamics, sql)...", "Filter process (e.g. excel, dynamics, sql)...")
+        )
+        self.ed_proc_filter.textChanged.connect(self._apply_process_filter)
+        proc_hdr_row.addWidget(self.ed_proc_filter)
+
+        self.btn_proc_refresh = QPushButton(tr("  Actualizar", "  Refresh"))
+        self.btn_proc_refresh.setIcon(svg_icon("refresh", Colors.CYAN, 13))
+        self.btn_proc_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_proc_refresh.clicked.connect(lambda: self._refresh_processes(force=True))
+        proc_hdr_row.addWidget(self.btn_proc_refresh)
+        pl.addLayout(proc_hdr_row)
+
+        self.proc_table = QTableWidget(0, 5)
+        self.proc_table.setHorizontalHeaderLabels([
+            tr("Proceso", "Process"),
+            "PID",
+            "CPU %",
+            "RAM (MB)",
+            tr("Usuario", "User"),
+        ])
+        self.proc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.proc_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.proc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.proc_table.setAlternatingRowColors(True)
+        self.proc_table.setSortingEnabled(True)
+        self.proc_table.verticalHeader().setVisible(False)
+        self.proc_table.setMinimumHeight(250)
+        hdr = self.proc_table.horizontalHeader()
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hdr.setStretchLastSection(True)
+        self.proc_table.setColumnWidth(0, 230)
+        self.proc_table.setColumnWidth(1, 78)
+        self.proc_table.setColumnWidth(2, 82)
+        self.proc_table.setColumnWidth(3, 102)
+        self.proc_table.setColumnWidth(4, 150)
+        pl.addWidget(self.proc_table)
+        cl.addWidget(self.proc_card)
+
         cl.addStretch(1)
         scroll.setWidget(canvas)
         root.addWidget(scroll, 1)
@@ -330,6 +413,7 @@ class MonitorView(QWidget):
         self._active_conn = conn
         self.err_box.setVisible(False)
         self.lbl_source.setText(f"Consultando {conn.host}...")
+        self._last_proc_fetch = 0.0
 
         self._worker = MonitorWorker(
             conn=conn,
@@ -341,7 +425,9 @@ class MonitorView(QWidget):
         self._worker.finished.connect(self._restore_btn)
         self._worker.start()
 
-        self.btn_monitor.setText("  Detener")
+        self._refresh_processes(force=True)
+
+        self.btn_monitor.setText(tr("  Detener", "  Stop"))
         self.btn_monitor.setObjectName("DangerBtn")
         self.btn_monitor.setIcon(svg_icon("stop", "#FCA5A5", 13))
         self.btn_monitor.style().unpolish(self.btn_monitor)
@@ -351,7 +437,89 @@ class MonitorView(QWidget):
         if self._worker is not None:
             retire_worker(self._worker, self._worker.metrics_ready)
             self._worker = None
+        if self._proc_worker is not None:
+            retire_worker(
+                self._proc_worker,
+                self._proc_worker.processes_ready,
+                self._proc_worker.processes_error,
+            )
+            self._proc_worker = None
         self._restore_btn()
+
+    def _refresh_processes(self, force: bool = False) -> None:
+        conn = self._active_conn
+        if conn is None:
+            return
+        if self._proc_worker is not None and self._proc_worker.isRunning():
+            return
+        now = time.monotonic()
+        if not force and (now - self._last_proc_fetch) < 6.0:
+            return
+        self._last_proc_fetch = now
+        self.lbl_proc_meta.setText(tr("Consultando procesos...", "Querying processes..."))
+        wk = ProcessListWorker(conn=conn, limit=100, parent=self)
+        self._proc_worker = wk
+        wk.processes_ready.connect(self._on_processes_ready)
+        wk.processes_error.connect(self._on_processes_error)
+        wk.start()
+
+    def _on_processes_ready(self, items: list, source: str) -> None:
+        self._processes = list(items)
+        self._proc_source = source or "--"
+        self._apply_process_filter()
+
+    def _on_processes_error(self, err: str) -> None:
+        short = (err or "Error").splitlines()[0][:80]
+        self.lbl_proc_meta.setText(tr(f"Error: {short}", f"Error: {short}"))
+
+    def _apply_process_filter(self) -> None:
+        query = self.ed_proc_filter.text().strip().lower()
+        rows = (
+            [p for p in self._processes if query in p.name.lower() or query in str(p.pid) or query in p.user.lower()]
+            if query
+            else self._processes
+        )
+        was_sorting = self.proc_table.isSortingEnabled()
+        self.proc_table.setSortingEnabled(False)
+        self.proc_table.setRowCount(len(rows))
+        for r, proc in enumerate(rows):
+            name_item = QTableWidgetItem(proc.name)
+            pid_item = _NumericTableItem(str(proc.pid), float(proc.pid))
+            pid_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            cpu_item = _NumericTableItem(f"{proc.cpu_pct:.1f}%", proc.cpu_pct)
+            cpu_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            ram_item = _NumericTableItem(f"{proc.ram_mb:,.1f}", proc.ram_mb)
+            ram_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            user_item = QTableWidgetItem(proc.user or "--")
+
+            if proc.cpu_pct >= 80.0:
+                cpu_item.setForeground(QColor(Colors.DANGER))
+            elif proc.cpu_pct >= 50.0:
+                cpu_item.setForeground(QColor(Colors.WARNING))
+            if proc.ram_mb >= 1024.0:
+                ram_item.setForeground(QColor(Colors.WARNING))
+
+            self.proc_table.setItem(r, 0, name_item)
+            self.proc_table.setItem(r, 1, pid_item)
+            self.proc_table.setItem(r, 2, cpu_item)
+            self.proc_table.setItem(r, 3, ram_item)
+            self.proc_table.setItem(r, 4, user_item)
+        self.proc_table.setSortingEnabled(was_sorting)
+
+        if query:
+            self.lbl_proc_meta.setText(
+                tr(
+                    f"{len(rows)}/{len(self._processes)} procesos · {self._proc_source}",
+                    f"{len(rows)}/{len(self._processes)} processes · {self._proc_source}",
+                )
+            )
+        else:
+            self.lbl_proc_meta.setText(
+                tr(
+                    f"{len(rows)} procesos · {self._proc_source}",
+                    f"{len(rows)} processes · {self._proc_source}",
+                )
+            )
 
     def hideEvent(self, event) -> None:
         # Stop background WMI/PowerShell polling when switching away from Monitor to prevent UI churn
@@ -384,6 +552,24 @@ class MonitorView(QWidget):
             self.cpu_hdr.setText(tr("PROCESADOR (CPU)", "PROCESSOR (CPU)"))
         if hasattr(self, "ram_hdr"):
             self.ram_hdr.setText(tr("MEMORIA RAM", "MEMORY (RAM)"))
+        if hasattr(self, "proc_hdr"):
+            self.proc_hdr.setText(tr("PROCESOS EN EJECUCIÓN", "RUNNING PROCESSES"))
+        if hasattr(self, "ed_proc_filter"):
+            self.ed_proc_filter.setPlaceholderText(
+                tr("Filtrar proceso (ej: excel, dynamics, sql)...", "Filter process (e.g. excel, dynamics, sql)...")
+            )
+        if hasattr(self, "btn_proc_refresh"):
+            self.btn_proc_refresh.setText(tr("  Actualizar", "  Refresh"))
+        if hasattr(self, "proc_table"):
+            self.proc_table.setHorizontalHeaderLabels([
+                tr("Proceso", "Process"),
+                "PID",
+                "CPU %",
+                "RAM (MB)",
+                tr("Usuario", "User"),
+            ])
+        if hasattr(self, "lbl_proc_meta") and self._processes:
+            self._apply_process_filter()
 
     def refresh_theme(self) -> None:
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
@@ -410,6 +596,21 @@ class MonitorView(QWidget):
         self.lbl_tx_val.setStyleSheet(f"font-size: 12px; color: {Colors.TX_COLOR}; font-weight: 600;")
         if not (self._worker and self._worker.isRunning()):
             self.btn_monitor.setIcon(svg_icon("cpu", Colors.ON_ACCENT, 14))
+        if hasattr(self, "btn_proc_refresh"):
+            self.btn_proc_refresh.setIcon(svg_icon("refresh", Colors.CYAN, 13))
+        if hasattr(self, "lbl_proc_meta"):
+            self.lbl_proc_meta.setStyleSheet(
+                f"font-size: 11px; color: {Colors.TEXT_SECONDARY}; background-color: {Colors.BG_ELEVATED}; "
+                f"border: 1px solid {Colors.BORDER}; border-radius: 6px; padding: 2px 8px;"
+            )
+        if hasattr(self, "proc_table"):
+            self.proc_table.setStyleSheet(
+                f"QTableWidget {{ background-color: {Colors.BG_CONSOLE}; alternate-background-color: {Colors.BG_ELEVATED}; "
+                f"color: {Colors.TEXT_PRIMARY}; border: 1px solid {Colors.BORDER_SUBTLE}; border-radius: 8px; "
+                f"gridline-color: {Colors.BORDER_SUBTLE}; font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 12px; }}"
+                f"QHeaderView::section {{ background-color: {Colors.BG_ELEVATED}; color: {Colors.TEXT_SECONDARY}; "
+                f"border: none; border-bottom: 1px solid {Colors.BORDER}; padding: 6px 8px; font-weight: 600; }}"
+            )
 
     def _restore_btn(self) -> None:
         self.btn_monitor.setText("  Monitorear")
@@ -458,6 +659,7 @@ class MonitorView(QWidget):
         self.lbl_disk_detail.setText(f"{len(m.disks)} unidad(es) · {free_gb:.1f} GB libres")
 
         self._render_disks(m.disks)
+        self._refresh_processes(force=False)
 
     def _render_disks(self, disks: list[DiskMetric]) -> None:
         while self.disks_list_layout.count() > 0:

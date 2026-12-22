@@ -122,6 +122,7 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
   <li><b>Memoria persistente entre sesiones:</b> al cerrar y volver a abrir Crashing-RDP, conserva automáticamente las dimensiones exactas y el orden en que dejaste alineados todos los servidores, junto con el tamaño/posición/estado maximizado de la ventana y si la barra lateral estaba expandida o contraída.</li>
   <li><b>Botón Reacomodar:</b> restaura tamaños y orden manuales en un clic, organizando todos los servidores fijados en columnas responsivas uniformes adaptadas al ancho de tu ventana.</li>
   <li><b>Frecuencia de refresco:</b> por defecto cada <b>2s</b>; pasá el cursor o hacé clic sobre el selector <code>2s</code> para elegir <code>1s</code>, <code>2s</code> o <code>5s</code> (o pausar el refresco automático).</li>
+  <li><b>Procesos en ejecución y consumo real:</b> debajo de discos se muestra la tabla en vivo <b>PROCESOS EN EJECUCIÓN</b> (por ejemplo <code>EXCEL.EXE</code>, <code>Dynamics.exe</code>, <code>sqlservr.exe</code>) con columnas redimensionables (<i>Proceso</i>, <i>PID</i>, <i>CPU %</i>, <i>RAM MB</i>, <i>Usuario</i>), filtro instantáneo y ordenamiento numérico real. Funciona tanto en PC local (<code>psutil</code>) como en servidores remotos Windows 2012–2025 vía WMI/WinRM, refrescándose cada <code>6 s</code> sin frenar los gráficos.</li>
 </ul>
 
 <h3>Protocolos remotos soportados</h3>
@@ -144,6 +145,8 @@ En el servidor: Enable-PSRemoting -Force</pre>
 <h3>Prueba de Ping</h3>
 <ul>
   <li>Usa la API nativa de Windows (<code>iphlpapi.dll / IcmpSendEcho</code>) sin abrir ventanas de consola.</li>
+  <li><b>Resolución DNS en vivo:</b> resuelve en segundo plano IP directa y nombre DNS inverso (PTR), mostrando una insignia <code>DNS: &lt;fqdn&gt; (&lt;ip&gt;)</code> además de registrarlo en consola.</li>
+  <li><b>Modo Paralelo (2–3 servidores):</b> alterná con el botón <b>Paralelo (2-3)</b> para monitorear 2 o 3 destinos en simultáneo (cada panel con su propio DNS, KPIs, gráfica y consola), con controles <i>Iniciar todos</i> / <i>Detener todos</i> y adaptación automática a vertical en ventanas angostas.</li>
   <li>Muestra gráfica de latencia en vivo, último RTT, promedio/mínimo/máximo, porcentaje de pérdida de paquetes y <b>Jitter</b> (estabilidad del enlace).</li>
   <li>Soporta modo continuo o ráfagas configurables (4, 10, 25, 100 paquetes) e intervalo personalizable.</li>
 </ul>
@@ -180,11 +183,34 @@ En el servidor: Enable-PSRemoting -Force</pre>
 """,
     ),
     (
-        "7. Crashing-Alerts!",
+        "7. Crashing-POWER",
+        "terminal",
+        """
+<h2>Crashing-POWER — Consola integrada PowerShell y CMD</h2>
+<p>Ubicada en <b>HERRAMIENTAS</b> directamente arriba de <b>Crashing-Alerts!</b>, <b>Crashing-POWER</b> te permite trabajar con <b>PowerShell</b> y <b>CMD</b> directamente dentro de Crashing-RDP sin abrir ventanas externas.</p>
+
+<h3>Multi-shell auto-detectado y resaltado de sintaxis en vivo</h3>
+<ul>
+  <li><b>Detección automática de motores:</b> alterná en caliente entre <b>Windows PowerShell 5.1</b>, <b>PowerShell 7+ (<code>pwsh</code>)</b> (si está instalado) y <b>CMD (Símbolo del sistema)</b>.</li>
+  <li><b>Identificación visual inmediata:</b> cada shell tiene su propio color de pantalla y badge superior — <b>PS 5.1</b> en azul marino oscuro (<code>#05162E</code>), <b>PS 7+</b> en azul noche (<code>#07101F</code>) y <b>CMD</b> en negro clásico (<code>#0C0C0C</code>).</li>
+  <li><b>Coloreado estilo PSReadLine:</b> mientras escribís resalta comandos y cmdlets reconocibles (<code>ping</code>, <code>ipconfig</code>, <code>Get-Process</code>, <code>Select-Object</code>, etc.) en amarillo, parámetros (<code>-Name</code>, <code>/all</code>) en gris, strings en cian, variables y palabras clave en verde, operadores en lavanda y números/IPs en ámbar.</li>
+</ul>
+
+<h3>Escritura directa, equipo remoto, UAC y accesos rápidos</h3>
+<ul>
+  <li><b>Experiencia de consola real:</b> escribí directamente al lado del prompt con historial <code>↑</code>/<code>↓</code>, <code>Esc</code> (limpia la línea), <code>Home</code>, <code>Tab</code> (autocompletado de rutas e historial), <code>Ctrl+C</code> (copiar si hay selección o reiniciar si no), <code>Ctrl+L</code> / <code>cls</code> y protección para no borrar el prompt.</li>
+  <li><b>Equipo local o servidor conectado:</b> el selector superior muestra <i>Equipo local (esta PC)</i>, los servidores actualmente conectados (<code>● Conectado</code>) y los guardados. En servidores remotos abre una sesión persistente <b>WinRM (<code>New-PSSession</code>)</b> protegiendo tus credenciales (archivos temporales autoeliminables, nunca expuestas en CLI ni logs).</li>
+  <li><b>Interruptor Admin (UAC):</b> activalo para reiniciar la consola integrada con privilegios de Administrador mediante un puente local autenticado (sin ventanas externas visibles).</li>
+  <li><b>Menú Accesos rápidos:</b> se adapta automáticamente al shell activo (cmdlets de PowerShell en PS vs. <code>tasklist</code>, <code>sc query</code>, <code>systeminfo</code> y <code>netstat</code> en CMD).</li>
+</ul>
+""",
+    ),
+    (
+        "8. Crashing-Alerts!",
         "alert_excl",
         """
 <h2>Crashing-Alerts! — Alertas WhatsApp y Resúmenes Programados</h2>
-<p>Integrado dentro de <b>HERRAMIENTAS</b> con el ícono de admiración <code>!</code> rojo, <b>Crashing-Alerts!</b> vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos automáticos a tu <b>WhatsApp</b>.</p>
+<p>Integrado dentro de <b>HERRAMIENTAS</b> (debajo de <b>Crashing-POWER</b>) con el ícono de admiración <code>!</code> rojo <code>#FF1E2D</code> dentro de un recuadro redondeado, <b>Crashing-Alerts!</b> vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos automáticos a tu <b>WhatsApp</b>.</p>
 
 <h3>Alertas por picos sostenidos (&gt;5 segundos)</h3>
 <ul>
@@ -203,7 +229,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 """,
     ),
     (
-        "8. Seguridad y privacidad",
+        "9. Seguridad y privacidad",
         "lock",
         """
 <h2>Seguridad, cifrado y manejo de credenciales</h2>
@@ -218,7 +244,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 """,
     ),
     (
-        "9. Perks, temas y atajos",
+        "10. Perks, temas y atajos",
         "zap",
         """
 <h2>Perks, personalización y arquitectura</h2>
@@ -253,7 +279,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 """,
     ),
     (
-        "10. Info",
+        "11. Info",
         "info",
         f"""
 <h2>Información de la versión</h2>
@@ -268,6 +294,10 @@ En el servidor: Enable-PSRemoting -Force</pre>
 
 <h3>Novedades recientes ({APP_VERSION} · {APP_LAST_MODIFIED})</h3>
 <ul>
+  <li><b>Crashing-POWER integrado (PowerShell 5.1, PowerShell 7+ y CMD):</b> nueva consola interactiva directa dentro de Crashing-RDP con autodetección de motores, diferenciación visual inmediata (<code>#05162E</code> PS 5.1, <code>#07101F</code> PS 7+, <code>#0C0C0C</code> CMD), resaltado de sintaxis en vivo estilo PSReadLine, historial <code>↑</code>/<code>↓</code>, <code>Tab</code>/<code>Esc</code>/<code>Ctrl+C</code>/<code>Ctrl+L</code>, selector <b>Equipo local</b> vs. servidores conectados (WinRM persistente), interruptor <b>Admin (UAC)</b> y menú <b>Accesos rápidos</b> adaptado a cada shell.</li>
+  <li><b>Monitor de Recursos con procesos en vivo:</b> nueva tabla <b>PROCESOS EN EJECUCIÓN</b> (<i>Proceso</i>, <i>PID</i>, <i>CPU %</i>, <i>RAM MB</i>, <i>Usuario</i>) con filtro instantáneo y ordenamiento numérico real para detectar consumos de Excel, Great Plains/Dynamics, SQL, etc., en local (<code>psutil</code>) o Windows Server 2012–2025 (WMI/WinRM).</li>
+  <li><b>Ping con resolución DNS y modo Paralelo (2–3 servidores):</b> muestra el nombre DNS/PTR e IP con la que responde cada host y permite monitorear hasta 3 servidores en paralelo en la misma ventana con adaptación responsive.</li>
+  <li><b>Sidebar e ícono de Crashing-Alerts! pulidos:</b> <b>Crashing-POWER</b> ubicado arriba de <b>Crashing-Alerts!</b> e ícono <code>!</code> rojo <code>#FF1E2D</code> centrado dentro de un recuadro con bordes redondeados.</li>
   <li><b>Búsqueda de archivos documentada y priorizada:</b> escaneo en discos locales/externos empezando por el perfil de la sesión conectada (<code>Users\\&lt;usuario&gt;</code>) y <code>Administrator</code>, con vista intercalable y copia a elección entre ruta normal (<code>C:\\</code>) y remota (<code>C$</code>).</li>
   <li><b>Memoria de alineación en Panel de Estado:</b> guarda y restaura entre sesiones las dimensiones y orden exacto de cada servidor fijado, tamaño/estado de ventana y barra lateral.</li>
   <li><b>Sincronización de ícono en Windows 11:</b> actualización automática del ícono según tema tanto en la ventana abierta como en accesos anclados en la barra de tareas y Escritorio.</li>

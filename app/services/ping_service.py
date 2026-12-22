@@ -209,10 +209,54 @@ def _ping_fallback_subprocess(host: str, timeout_ms: int, seq: int) -> PingSampl
         return PingSample(seq=seq, host=host, ip="", success=False, error=str(exc))
 
 
+def resolve_dns_info(host: str) -> tuple[str, str]:
+    """Resolves forward IP and reverse PTR hostname for host without raising.
+
+    Returns (resolved_hostname, resolved_ip).
+    """
+    clean = (host or "").strip()
+    if not clean:
+        return ("", "")
+
+    resolved_ip = ""
+    try:
+        resolved_ip = socket.gethostbyname(clean)
+    except Exception:
+        try:
+            infos = socket.getaddrinfo(clean, None)
+            if infos:
+                resolved_ip = str(infos[0][4][0])
+        except Exception:
+            resolved_ip = ""
+
+    resolved_name = ""
+    lookup_target = resolved_ip or clean
+    try:
+        ptr = socket.gethostbyaddr(lookup_target)
+        if ptr and ptr[0]:
+            resolved_name = str(ptr[0]).strip().rstrip(".")
+    except Exception:
+        resolved_name = ""
+
+    if not resolved_name:
+        try:
+            fqdn = socket.getfqdn(clean)
+            if fqdn and fqdn.strip():
+                resolved_name = fqdn.strip().rstrip(".")
+        except Exception:
+            resolved_name = clean
+
+    if not resolved_name:
+        resolved_name = clean
+
+    return (resolved_name, resolved_ip)
+
+
 class ContinuousPingWorker(QThread):
     """Runs continuous or counted ping loop in a background Qt thread."""
 
     sample_ready = Signal(object)  # PingSample
+    dns_resolved = Signal(str, str)  # resolved_hostname, resolved_ip
     finished_ping = Signal()
 
     def __init__(
@@ -234,6 +278,12 @@ class ContinuousPingWorker(QThread):
         self._stop_flag = True
 
     def run(self) -> None:
+        dns_name, resolved_ip = resolve_dns_info(self.host)
+        if self._stop_flag:
+            self.finished_ping.emit()
+            return
+        self.dns_resolved.emit(dns_name, resolved_ip)
+
         seq = 1
         while not self._stop_flag:
             sample = ping_once(self.host, timeout_ms=self.timeout_ms, seq=seq)

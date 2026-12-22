@@ -88,8 +88,9 @@ Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)
 ---
 
 ## 5. Diagnóstico de red
-- **Ping ICMP nativo**: basado en `iphlpapi.dll` (`IcmpSendEcho`), con gráfica en vivo, RTT actual/promedio/mín/máx, pérdida de paquetes y **Jitter**.
+- **Ping ICMP nativo con DNS y Paralelo (2–3 servidores)**: basado en `iphlpapi.dll` (`IcmpSendEcho`), con resolución DNS directa + PTR en segundo plano (`DNS: <fqdn> (<ip>)`), gráfica en vivo, RTT actual/promedio/mín/máx, pérdida de paquetes, **Jitter** y modo **Paralelo (2-3)** para vigilar hasta 3 servidores simultáneamente en la misma ventana (adaptativa a vertical en pantallas angostas).
 - **Escáner de Puertos TCP y Comparador Multi-Servidor**: escaneo paralelo que reporta puertos **abiertos y cerrados**, servicio, latencia y banner TCP, con presets listos y rangos personalizados. Incluye el botón **Comparar servidores (2-3)** con pestañas **Todos**, **Abiertos**, **Cerrados** y **Diferencias** (resaltando discrepancias en ámbar), y remarca siempre con `★` los puertos de monitoreo de **Crashing-RDP** (`135` WMI/RPC, `5985` WinRM HTTP y `5986` WinRM HTTPS).
+- **Procesos en ejecución (Monitor de Recursos)**: tabla en vivo debajo de discos con *Proceso*, *PID*, *CPU %*, *RAM (MB)* y *Usuario*, filtro instantáneo (`excel`, `dynamics`, `sql`, etc.), ordenamiento numérico real y actualización cada `6 s` en local (`psutil`) o Windows Server 2012–2025 (WMI/WinRM).
 
 ---
 
@@ -104,8 +105,18 @@ El módulo **Búsqueda** permite buscar archivos, documentos y carpetas (`*.pdf`
 
 ---
 
-## 7. Crashing-Alerts! (Alertas WhatsApp y Resúmenes)
-Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el ícono de admiración `!` rojo:
+## 7. Crashing-POWER (Consola integrada PowerShell y CMD)
+Ubicada en **HERRAMIENTAS** directamente arriba de **Crashing-Alerts!**, permite ejecutar **PowerShell** y **CMD** integrados dentro de Crashing-RDP sin abrir ventanas externas:
+
+- **Multi-shell auto-detectado y colores propios**: detecta **Windows PowerShell 5.1** (fondo azul marino oscuro `#05162E`), **PowerShell 7+ (`pwsh`)** (`#07101F`) y **CMD** (negro clásico `#0C0C0C`), con badge superior para distinguir al instante qué motor está activo.
+- **Resaltado de sintaxis en vivo estilo PSReadLine**: comandos y cmdlets reconocibles (`ping`, `ipconfig`, `Get-Process`, etc.) en amarillo, parámetros (`-Flag`, `/all`) en gris, strings en cian, variables/palabras clave en verde, operadores en lavanda y números/IPs en ámbar.
+- **Escritura directa y atajos**: escribí directo junto al prompt con historial `↑`/`↓`, `Esc` (limpia línea), `Home`, `Tab` (autocompletado de rutas e historial), `Ctrl+C` (copiar o reiniciar), `Ctrl+L` / `cls` y protección contra borrado del prompt.
+- **Equipo local, servidores remotos y Admin (UAC)**: cambiá desde la barra superior entre *Equipo local*, servidores **`● Conectado`** o guardados (sesión persistente **WinRM `New-PSSession`** con `.ps1`/`.key` autoeliminables), activá **Admin (UAC)** con elevación oculta autenticada y usá el menú **Accesos rápidos** adaptado al shell activo (`Get-Process`/`Get-Service` en PS vs. `tasklist`/`sc query`/`systeminfo`/`netstat` en CMD).
+
+---
+
+## 8. Crashing-Alerts! (Alertas WhatsApp y Resúmenes)
+Integrado directamente dentro de **HERRAMIENTAS** (debajo de **Crashing-POWER**) con el ícono de admiración `!` rojo `#FF1E2D` centrado en un recuadro redondeado:
 
 - **Alertas por picos sostenidos (>5s)**: vigila en paralelo los servidores seleccionados (o este equipo local) y envía avisos a WhatsApp cuando **Procesador/CPU** o **Memoria RAM** superan su umbral de forma sostenida, informando siempre el **porcentaje real actual medido** y combinando picos simultáneos.
 - **Resúmenes programados**: permite programar envíos automáticos (por ejemplo todos los **lunes a las 09:00** con los promedios y picos de CPU/RAM del **fin de semana**, o cualquier día/período elegido) respaldados en el historial SQLite `data/metrics_history.db`, con botón **Enviar resumen ahora**.
@@ -115,7 +126,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 
 ---
 
-## 8. Seguridad y privacidad
+## 9. Seguridad y privacidad
 - **Cifrado Windows DPAPI (`CurrentUser`)**: contraseñas (`data/connections.json`), notas e historial de portapapeles (`data/notes/<id>.json`) se cifran con `CryptProtectData` vinculado a tu sesión de Windows. Si copiás `data/` a otra PC, los secretos no pueden descifrarse y deberás reingresar la clave una vez.
 - **WMI endurecido**: siempre aplica `AuthenticationLevel = 6 (PktPrivacy)`.
 - **Cero telemetría**: no se conecta a ningún servicio externo; todo el tráfico es estrictamente local entre tu PC y tus servidores.
@@ -123,7 +134,7 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 
 ---
 
-## 9. Perks, temas y atajos
+## 10. Perks, temas y atajos
 - **6 temas visuales**: **Default**, **Valves** (*Aperture* y *Black Mesa*), **Retro**, **2007** (*Aero* y *Dark OBC* translúcidos en HUD), **Vape VI** y **Frost Throne** (Warcraft III: The Frozen Throne con bordes cristalinos congelados y nieve acumulada en todo el borde inferior).
 - **5 colores de énfasis** (en **Default**): *Azul original*, *Verde*, *Rojo*, *Amarillo* y **Magenta**.
 - **Logo y barra de tareas adaptables (Windows 11)**: el logo superior, su tipografía y el ícono multi-resolución (`BMP+PNG`) de la ventana, barra de tareas y accesos fijados (`IPropertyStore`) se adaptan en vivo al tema y color elegidos.
@@ -138,10 +149,10 @@ Integrado directamente dentro de **HERRAMIENTAS** en la barra izquierda con el �
 
 ---
 
-## 10. Info
+## 11. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.6.1`
+- **Versión**: `2.6.2`
 - **Última fecha de modificación**: `21/12/2026`
-- **Novedades de interfaz**: **Drag & Drop de archivos y carpetas en sesiones RDP** con guiño visual translúcido al arrastrar, barra de progreso en vivo con velocidad y cancelación, copia directa vía SMB al Escritorio remoto con respaldo automático por portapapeles RDP (`Ctrl+V`), auto-actualizador Windows en PowerShell UTF-8 con soporte `--onedir`, cierre y refresco limpio de pestañas **VNC** y cliente VNC asíncrono con coalescencia de mouse para VPNs lentas, además de tecla **Windows / Menú Inicio** nativa, grupos colapsables estilo Chrome, píldora de actualización, soporte bilingüe **ES/EN**, cliente RDP predeterminado, **Crashing-Alerts!** multilínea y comparador multi-servidor de puertos.
+- **Novedades v2.6.2**: **Crashing-POWER** integrado (multi-shell auto-detectado **PowerShell 5.1** `#05162E` / **PowerShell 7+** `#07101F` / **CMD** `#0C0C0C`, resaltado de sintaxis en vivo estilo PSReadLine, historial `↑`/`↓`, WinRM persistente en servidores conectados, elevación **Admin UAC** y menú **Accesos rápidos** adaptado a cada motor), **Monitor de Recursos con procesos en vivo** (`psutil` + WMI/WinRM para Server 2012–2025, filtro y orden numérico), **Ping con resolución DNS + modo Paralelo (2–3 servidores)** y refinamientos de sidebar (`Crashing-POWER` arriba de `Crashing-Alerts!` + recuadro redondeado en el ícono `!` rojo `#FF1E2D`). Además incluye todo lo de `2.6.1` (**Drag & Drop** en RDP, auto-actualizador UTF-8, VNC asíncrono, Windows Update 4 capas Server 2012–2025, grupos Chrome, bilingüe ES/EN y cliente RDP predeterminado).
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

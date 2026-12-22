@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 import json
 import os
@@ -790,6 +791,350 @@ class MonitorWorker(QThread):
                 step = min(150, self.interval_ms - slept)
                 self.msleep(step)
                 slept += step
+
+
+@dataclass
+class ProcessInfo:
+    """Snapshot of a running local or remote OS process."""
+
+    pid: int
+    name: str
+    cpu_pct: float
+    ram_mb: float
+    user: str = ""
+
+
+_PROCESSES_CIM_PS_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$target = $env:CRDP_HOST
+$user = $env:CRDP_USER
+$pass = $env:CRDP_PASS
+$limit = 100
+if ($env:CRDP_LIMIT) { [void][int]::TryParse($env:CRDP_LIMIT, [ref]$limit) }
+
+$cred = $null
+if ($user -and $pass) {
+    $sec = ConvertTo-SecureString $pass -AsPlainText -Force
+    $cred = New-Object System.Management.Automation.PSCredential($user, $sec)
+}
+
+$session = $null
+$usedProto = ''
+$errs = @()
+$attempts = @(
+    @{ Name = 'CIM / DCOM'; Opt = (New-CimSessionOption -Protocol Dcom) },
+    @{ Name = 'WinRM HTTP'; Opt = (New-CimSessionOption -Protocol Wsman) },
+    @{ Name = 'WinRM HTTPS'; Opt = (New-CimSessionOption -Protocol Wsman -UseSsl -SkipCACheck -SkipCNCheck -SkipRevocationCheck) }
+)
+
+foreach ($a in $attempts) {
+    try {
+        $p = @{ ComputerName = $target; SessionOption = $a.Opt; OperationTimeoutSec = 10 }
+        if ($cred) { $p['Credential'] = $cred }
+        $session = New-CimSession @p
+        $usedProto = $a.Name
+        break
+    } catch {
+        $errs += ($a.Name + ': ' + $_.Exception.Message)
+    }
+}
+
+if ($null -eq $session) {
+    [Console]::Error.WriteLine(($errs -join ' || '))
+    exit 1
+}
+
+try {
+    $cs = Get-CimInstance -CimSession $session -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $logical = if ($cs -and $cs.NumberOfLogicalProcessors) { [int]$cs.NumberOfLogicalProcessors } else { 1 }
+    if ($logical -lt 1) { $logical = 1 }
+
+    $procs = @(Get-CimInstance -CimSession $session -ClassName Win32_PerfFormattedData_PerfProc_Process -Filter "Name <> '_Total' AND Name <> 'Idle'" -ErrorAction Stop)
+    $rows = @($procs | Where-Object { $_.IDProcess -gt 0 } | ForEach-Object {
+        $cpu = [math]::Round([math]::Min(100.0, ([double]$_.PercentProcessorTime) / $logical), 1)
+        $ram = [math]::Round(([double]$_.WorkingSetPrivate) / 1048576.0, 1)
+        [PSCustomObject]@{
+            pid = [int]$_.IDProcess
+            name = [string]$_.Name
+            cpu_pct = $cpu
+            ram_mb = $ram
+            user = ''
+        }
+    } | Sort-Object -Property @{Expression='cpu_pct';Descending=$true}, @{Expression='ram_mb';Descending=$true} | Select-Object -First $limit)
+
+    [PSCustomObject]@{
+        proto = $usedProto
+        processes = $rows
+    } | ConvertTo-Json -Depth 4 -Compress
+} finally {
+    Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
+}
+"""
+
+
+_REMOTE_WINRM_PROCS_PS_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$cs = Get-CimInstance Win32_ComputerSystem
+if (-not $cs) { $cs = Get-WmiObject Win32_ComputerSystem }
+$logical = if ($cs -and $cs.NumberOfLogicalProcessors) { [int]$cs.NumberOfLogicalProcessors } else { 1 }
+if ($logical -lt 1) { $logical = 1 }
+$procs = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name <> '_Total' AND Name <> 'Idle'")
+if ($procs.Count -eq 0) {
+    $procs = @(Get-Process | ForEach-Object {
+        [PSCustomObject]@{ IDProcess = $_.Id; Name = $_.ProcessName; PercentProcessorTime = 0; WorkingSetPrivate = $_.WorkingSet64 }
+    })
+}
+$rows = @($procs | Where-Object { $_.IDProcess -gt 0 } | ForEach-Object {
+    [PSCustomObject]@{
+        pid = [int]$_.IDProcess
+        name = [string]$_.Name
+        cpu_pct = [math]::Round([math]::Min(100.0, ([double]$_.PercentProcessorTime) / $logical), 1)
+        ram_mb = [math]::Round(([double]$_.WorkingSetPrivate) / 1048576.0, 1)
+        user = ''
+    }
+} | Sort-Object -Property @{Expression='cpu_pct';Descending=$true}, @{Expression='ram_mb';Descending=$true} | Select-Object -First 100)
+[PSCustomObject]@{ processes = $rows } | ConvertTo-Json -Depth 4 -Compress
+"""
+
+
+def _collect_local_processes(limit: int = 100, stop_check=None) -> tuple[list[ProcessInfo], str]:
+    logical = max(1, psutil.cpu_count(logical=True) or 1)
+    procs = []
+    for p in psutil.process_iter(["pid", "name", "memory_info", "username"]):
+        if stop_check and stop_check():
+            return ([], "Cancelado")
+        try:
+            pid = int(p.info.get("pid") or 0)
+            if pid <= 0:
+                continue
+            p.cpu_percent(None)
+            procs.append(p)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+    # Short non-blocking sampling interval split into 50ms slices for instant cancellation
+    slept = 0.0
+    while slept < 0.15:
+        if stop_check and stop_check():
+            return ([], "Cancelado")
+        time.sleep(0.05)
+        slept += 0.05
+
+    items: list[ProcessInfo] = []
+    for p in procs:
+        if stop_check and stop_check():
+            return ([], "Cancelado")
+        try:
+            pid = int(p.pid)
+            info = p.info
+            name = str(info.get("name") or "").strip() or f"PID {pid}"
+            raw_cpu = float(p.cpu_percent(None) or 0.0)
+            cpu_pct = round(min(100.0, raw_cpu / logical), 1)
+            mi = info.get("memory_info")
+            ram_mb = round((float(mi.rss) if mi else 0.0) / (1024.0 * 1024.0), 1)
+            user = str(info.get("username") or "").strip()
+            items.append(ProcessInfo(pid=pid, name=name, cpu_pct=cpu_pct, ram_mb=ram_mb, user=user))
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+    items.sort(key=lambda x: (x.cpu_pct, x.ram_mb), reverse=True)
+    return (items[: max(1, limit)], "Local (psutil)")
+
+
+def _collect_wmi_processes(conn: ServerConnection, limit: int = 100) -> tuple[list[ProcessInfo], str]:
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
+        svc = None
+        last_exc: Optional[Exception] = None
+        for user, pwd, authority in _wmi_credential_variants(conn):
+            try:
+                svc = locator.ConnectServer(
+                    conn.host,
+                    "root\\cimv2",
+                    user,
+                    pwd,
+                    "",
+                    authority,
+                    _WBEM_FLAG_CONNECT_USE_MAX_WAIT,
+                )
+                svc.Security_.ImpersonationLevel = _WBEM_IMPERSONATION_IMPERSONATE
+                svc.Security_.AuthenticationLevel = _WBEM_AUTH_PKT_PRIVACY
+                break
+            except Exception as exc:
+                last_exc = exc
+                svc = None
+
+        if svc is None:
+            raise last_exc or RuntimeError("WMI ConnectServer falló")
+
+        logical = 1
+        try:
+            for cs in svc.ExecQuery("SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem"):
+                logical = max(1, int(cs.NumberOfLogicalProcessors or 1))
+                break
+        except Exception:
+            logical = 1
+
+        items: list[ProcessInfo] = []
+        for obj in svc.ExecQuery(
+            "SELECT IDProcess, Name, PercentProcessorTime, WorkingSetPrivate "
+            "FROM Win32_PerfFormattedData_PerfProc_Process "
+            "WHERE Name <> '_Total' AND Name <> 'Idle'"
+        ):
+            pid = int(getattr(obj, "IDProcess", 0) or 0)
+            if pid <= 0:
+                continue
+            raw_name = str(getattr(obj, "Name", "") or "").strip() or f"PID {pid}"
+            raw_cpu = float(getattr(obj, "PercentProcessorTime", 0) or 0.0)
+            cpu_pct = round(min(100.0, raw_cpu / logical), 1)
+            ws_bytes = float(getattr(obj, "WorkingSetPrivate", 0) or 0.0)
+            ram_mb = round(ws_bytes / (1024.0 * 1024.0), 1)
+            items.append(ProcessInfo(pid=pid, name=raw_name, cpu_pct=cpu_pct, ram_mb=ram_mb, user=""))
+
+        items.sort(key=lambda x: (x.cpu_pct, x.ram_mb), reverse=True)
+        return (items[: max(1, limit)], "WMI / DCOM")
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _parse_processes_payload(data: dict, default_source: str, limit: int = 100) -> tuple[list[ProcessInfo], str]:
+    raw_rows = data.get("processes") or []
+    if isinstance(raw_rows, dict):
+        raw_rows = [raw_rows]
+    items: list[ProcessInfo] = []
+    for r in raw_rows:
+        try:
+            pid = int(r.get("pid") or 0)
+            if pid <= 0:
+                continue
+            items.append(
+                ProcessInfo(
+                    pid=pid,
+                    name=str(r.get("name") or f"PID {pid}").strip(),
+                    cpu_pct=round(float(r.get("cpu_pct") or 0.0), 1),
+                    ram_mb=round(float(r.get("ram_mb") or 0.0), 1),
+                    user=str(r.get("user") or "").strip(),
+                )
+            )
+        except Exception:
+            continue
+    items.sort(key=lambda x: (x.cpu_pct, x.ram_mb), reverse=True)
+    return (items[: max(1, limit)], str(data.get("proto") or default_source))
+
+
+def _collect_winrm_processes(conn: ServerConnection, limit: int = 100) -> tuple[list[ProcessInfo], str]:
+    if not _IS_WINDOWS:
+        import winrm  # type: ignore
+
+        user = (conn.full_username or "").strip()
+        pwd = conn.password or ""
+        if not user or not pwd:
+            raise RuntimeError("Se requieren credenciales para listar procesos vía WinRM.")
+        last_err = ""
+        for endpoint, transport, label in (
+            (f"http://{conn.host}:5985/wsman", "ntlm", "WinRM HTTP (NTLM)"),
+            (f"https://{conn.host}:5986/wsman", "ntlm", "WinRM HTTPS (NTLM)"),
+            (f"http://{conn.host}:5985/wsman", "basic", "WinRM HTTP (Basic)"),
+        ):
+            try:
+                sess = winrm.Session(
+                    endpoint,
+                    auth=(user, pwd),
+                    transport=transport,
+                    server_cert_validation="ignore",
+                    operation_timeout_sec=10,
+                    read_timeout_sec=16,
+                )
+                res = sess.run_ps(_REMOTE_WINRM_PROCS_PS_SCRIPT)
+                if res.status_code == 0 and res.std_out:
+                    text = res.std_out.decode("utf-8", errors="replace").strip()
+                    jline = next((ln for ln in reversed(text.splitlines()) if ln.strip().startswith("{")), text)
+                    return _parse_processes_payload(json.loads(jline), label, limit=limit)
+                last_err = (res.std_err or res.std_out or b"").decode("utf-8", errors="replace").strip()[:160]
+            except Exception as exc:
+                last_err = str(exc)[:160]
+        raise RuntimeError(last_err or "No se pudo consultar procesos por WinRM.")
+
+    env = os.environ.copy()
+    env["CRDP_HOST"] = conn.host
+    env["CRDP_USER"] = conn.full_username
+    env["CRDP_PASS"] = conn.password
+    env["CRDP_LIMIT"] = str(max(1, limit))
+
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", _PROCESSES_CIM_PS_SCRIPT],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=22,
+        env=env,
+        creationflags=creation_flags,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "Error CIM/WinRM procesos").strip()
+        raise RuntimeError(err)
+
+    return _parse_processes_payload(json.loads(proc.stdout.strip()), "WinRM / CIM", limit=limit)
+
+
+def fetch_top_processes(
+    conn: ServerConnection,
+    limit: int = 100,
+    stop_check=None,
+) -> tuple[list[ProcessInfo], str]:
+    """Returns (top_processes, source_label) for local PC or remote Windows Server (2012-2025)."""
+    if _is_local_host(conn.host):
+        return _collect_local_processes(limit=limit, stop_check=stop_check)
+
+    errors: list[str] = []
+    if _IS_WINDOWS:
+        try:
+            return _collect_wmi_processes(conn, limit=limit)
+        except Exception as exc:
+            errors.append(f"WMI: {exc}")
+
+    try:
+        return _collect_winrm_processes(conn, limit=limit)
+    except Exception as exc:
+        errors.append(f"WinRM: {exc}")
+
+    raise RuntimeError(" | ".join(e.splitlines()[0][:180] for e in errors))
+
+
+class ProcessListWorker(QThread):
+    """Fetches running processes for the monitored host without blocking the UI thread."""
+
+    processes_ready = Signal(list, str)  # list[ProcessInfo], source_label
+    processes_error = Signal(str)
+
+    def __init__(self, conn: ServerConnection, limit: int = 100, parent=None) -> None:
+        super().__init__(parent)
+        self.conn = conn
+        self.limit = limit
+        self._stop_flag = False
+
+    def stop(self) -> None:
+        self._stop_flag = True
+
+    def run(self) -> None:
+        try:
+            items, source = fetch_top_processes(
+                self.conn,
+                limit=self.limit,
+                stop_check=lambda: self._stop_flag,
+            )
+            if self._stop_flag:
+                return
+            self.processes_ready.emit(items, source)
+        except Exception as exc:
+            if not self._stop_flag:
+                self.processes_error.emit(str(exc))
 
 
 class BatchMonitorWorker(QThread):

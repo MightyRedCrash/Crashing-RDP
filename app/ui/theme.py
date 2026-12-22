@@ -582,7 +582,11 @@ _SVG_PATHS: dict[str, str] = {
     ),
     "tag": '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
     "info": '<circle cx="12" cy="12" r="9.5"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
-    "alert_excl": '<line x1="12" y1="3.5" x2="12" y2="14.5" stroke-width="3.2"/><circle cx="12" cy="19.5" r="1.8" fill="currentColor" stroke="none"/>',
+    "alert_excl": (
+        '<rect x="3" y="3" width="18" height="18" rx="4.5" stroke-width="1.85"/>'
+        '<line x1="12" y1="7" x2="12" y2="13.2" stroke-width="2.4"/>'
+        '<circle cx="12" cy="16.8" r="1.35" fill="currentColor" stroke="none"/>'
+    ),
     "dot": '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
     "dots": '<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>',
     "transfer": '<path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/>',

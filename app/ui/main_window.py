@@ -56,6 +56,7 @@ from app.ui.views.file_search_view import FileSearchView
 from app.ui.views.monitor_view import MonitorView
 from app.ui.views.ping_view import PingView
 from app.ui.views.ports_view import PortsView
+from app.ui.views.powershell_view import PowerShellView
 from app.ui.views.status_board_view import StatusBoardView
 from app.ui.widgets.chrome_tab_strip import ChromeWorkspaceTabs
 from app.ui.widgets.frost_snow_overlay import FrostSnowOverlay
@@ -200,6 +201,7 @@ class MainWindow(QMainWindow):
         )
         self.search_view = FileSearchView(self)
         self.alerts_view = AlertsView(self.store, data_dir=self.settings.base_dir, parent=self)
+        self.powershell_view = PowerShellView(self)
 
         self.home_stack.addWidget(self.dashboard_view)     # 0
         self.home_stack.addWidget(self.status_board_view)  # 1
@@ -208,6 +210,7 @@ class MainWindow(QMainWindow):
         self.home_stack.addWidget(self.monitor_view)       # 4
         self.home_stack.addWidget(self.search_view)        # 5
         self.home_stack.addWidget(self.alerts_view)        # 6
+        self.home_stack.addWidget(self.powershell_view)    # 7
 
         self.workspace_tabs.addTab(
             self.home_stack,
@@ -373,6 +376,7 @@ class MainWindow(QMainWindow):
         self.monitor_view.set_servers(servers)
         self.search_view.set_servers(servers)
         self.alerts_view.set_servers(servers)
+        self.powershell_view.set_servers(servers, active_ids=set(self._rdp_tabs.keys()))
 
     def _toggle_sidebar(self) -> None:
         self.sidebar.toggle_expanded()
@@ -411,6 +415,7 @@ class MainWindow(QMainWindow):
             self.monitor_view,
             self.search_view,
             self.alerts_view,
+            self.powershell_view,
         ] + list(self._rdp_tabs.values())
 
     def _refresh_view_theme_if_dirty(self, widget: Optional[QWidget]) -> None:
@@ -688,6 +693,7 @@ class MainWindow(QMainWindow):
             self.monitor_view,
             self.search_view,
             self.alerts_view,
+            self.powershell_view,
         ):
             if hasattr(view, "refresh_language"):
                 try:
@@ -1064,6 +1070,7 @@ class MainWindow(QMainWindow):
                 "monitor": self.monitor_view,
                 "search": self.search_view,
                 "alerts": self.alerts_view,
+                "powershell": self.powershell_view,
             }
             target_view = target_map.get(key)
             self._refresh_view_theme_if_dirty(target_view)
@@ -1096,6 +1103,10 @@ class MainWindow(QMainWindow):
                     self.search_view.target_server(selected)
             elif key == "alerts":
                 self.home_stack.setCurrentWidget(self.alerts_view)
+            elif key == "powershell":
+                self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
+                self.home_stack.setCurrentWidget(self.powershell_view)
+                self.powershell_view.ensure_started()
         except Exception:
             _LOG.exception("Error navigating to %s", key)
 
@@ -1217,6 +1228,7 @@ class MainWindow(QMainWindow):
 
         self._rdp_tabs[conn.id] = tab
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
+        self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
         self._dashboard_dirty = True
         self.workspace_tabs.setCurrentIndex(idx)
 
@@ -1252,6 +1264,7 @@ class MainWindow(QMainWindow):
             else:
                 widget.deleteLater()
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
+        self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
         if self._dashboard_dirty and self.workspace_tabs.currentIndex() == 0:
             self._dashboard_dirty = False
             self.dashboard_view.refresh()
@@ -1361,6 +1374,7 @@ class MainWindow(QMainWindow):
         self.monitor_view.stop_monitoring()
         self.search_view.stop_search()
         self.alerts_view.shutdown()
+        self.powershell_view.shutdown()
         while self.workspace_tabs.count() > 1:
             self._close_workspace_tab(self.workspace_tabs.count() - 1)
         for rw in list(self._retiring_rdp_tabs):

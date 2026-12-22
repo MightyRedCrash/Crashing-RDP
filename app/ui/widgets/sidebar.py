@@ -65,6 +65,7 @@ class CollapsibleSidebar(QWidget):
         self._add_nav_button(root, "ports", self._nav_label("ports"), "shield")
         self._add_nav_button(root, "monitor", self._nav_label("monitor"), "cpu")
         self._add_nav_button(root, "search", self._nav_label("search"), "search")
+        self._add_nav_button(root, "powershell", self._nav_label("powershell"), "terminal")
         self._add_nav_button(root, "alerts", self._nav_label("alerts"), "alert_excl")
 
         root.addWidget(self._make_divider())
@@ -111,6 +112,7 @@ class CollapsibleSidebar(QWidget):
             "monitor": "Monitor",
             "search": tr("Búsqueda", "Search"),
             "alerts": "Crashing-Alerts!",
+            "powershell": "Crashing-POWER",
         }
         return mapping.get(key, key)
 
