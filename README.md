@@ -1,19 +1,21 @@
-# Crashing-RDP Versión 2.6.2
+# Crashing-RDP Versión 2.6.3
 
 **Desarrollado por Crashing Games** · Aplicación de escritorio multiplataforma (**Windows** portable + paquetes nativos para **Linux** y **macOS**) desarrollada en **Python + PySide6** con soporte RDP/VNC multipestaña, consola integrada multi-shell (**Crashing-POWER**), monitoreo en tiempo real con procesos en vivo, alertas por WhatsApp y herramientas de administración para servidores Windows.
 
-## Descargas (v2.6.2)
+## Descargas (v2.6.3)
 
 | Plataforma | Paquete | Enlace directo |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.2.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.2/Crashing-RDP-2.6.2.zip) |
+| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.3.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.3/Crashing-RDP-2.6.3.zip) |
 | **Windows Server 2012 / 2012 R2 (Legacy)** | `Crashing-RDP-2.5.7-WinServer2012.zip` | [Descargar Server 2012 / Legacy](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-WinServer2012.zip) |
-| **Linux (X11 / Wayland)** | `Crashing-RDP-2.6.2-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.2/Crashing-RDP-2.6.2-Linux.zip) |
-| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.6.2-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.2/Crashing-RDP-2.6.2-Mac.zip) |
+| **Linux (X11 / Wayland)** | `Crashing-RDP-2.6.3-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.3/Crashing-RDP-2.6.3-Linux.zip) |
+| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.6.3-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.3/Crashing-RDP-2.6.3-Mac.zip) |
 
-También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.2` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
+También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.3` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
 
-## Funcionalidades principales (v2.6.2)
+## Funcionalidades principales (v2.6.3)
+
+- **Envío de mensajes a usuarios RDP y atajo `Ctrl+Alt+Supr` directo en barra de sesión**: nuevo botón en la barra superior de cada pestaña RDP para enviar mensajes emergentes con título personalizado a uno o todos los usuarios conectados (desplegable clickeable de sesiones activas, entrada manual y acceso directo a *Task Manager* remoto, en cascada **WMI `PktPrivacy` primero** → WTS+IPC$ → WinRM → `msg.exe`), junto al botón **`Ctrl+Alt+Supr`** (`IMsRdpClientNonScriptable::SendKeys` con scan codes nativos formato RDCMan y barra superior sin robo de foco `Remoto`).
 
 - **Crashing-POWER (Consola integrada multi-shell)**: terminal interactiva directa dentro de Crashing-RDP con autodetección de **Windows PowerShell 5.1** (azul oscuro `#05162E`), **PowerShell 7+** (`#07101F`) y **CMD** (negro `#0C0C0C`), resaltado de sintaxis en vivo estilo PSReadLine (`ping`, `ipconfig`, cmdlets `Verb-Noun`, flags, strings, variables y operadores), historial `↑`/`↓`, `Esc`, `Home`, `Tab`, `Ctrl+C`/`Ctrl+L`, cambio en vivo entre **Equipo local** y servidores conectados (WinRM `New-PSSession`), elevación **Admin (UAC)** y menú **Accesos rápidos** adaptado a cada shell.
 - **Monitor de Recursos con procesos en vivo**: CPU, RAM, Discos, RX/TX y nueva tabla **`PROCESOS EN EJECUCIÓN`** (filtro en vivo, ordenamiento numérico por `PID`/`CPU %`/`RAM (MB)`) compatible con PC local (`psutil`) y Windows Server 2012–2025 (WMI/WinRM).
@@ -28,7 +30,7 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 ## Inicio rápido por plataforma
 
 ### Windows 10 / 11 / Server 2016+ (y Windows Server 2012 / 2012 R2)
-1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.6.2.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
+1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.6.3.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
 2. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
 3. Descomprimir y, en cada PC Windows donde lo uses por primera vez, ejecutá una sola vez **`Instalar-Certificado-Crashing-Games.bat`** (incluido en el ZIP) para instalar el certificado público de firma de código de **Crashing Games** (`Crashing-Games-CodeSigning.cer`) y evitar el aviso de SmartScreen en tus equipos.
 4. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).
@@ -37,14 +39,14 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 
 ### Linux
 ```bash
-unzip Crashing-RDP-2.6.2-Linux.zip
-cd Crashing-RDP-2.6.2-Linux
+unzip Crashing-RDP-2.6.3-Linux.zip
+cd Crashing-RDP-2.6.3-Linux
 ./run-linux.sh
 ```
 *(Crea `.venv`, instala dependencias de `requirements.txt` y lanza `main.py`. Requiere Python 3.10+ y FreeRDP, p. ej. `freerdp2-x11` o `freerdp3-x11`).*
 
 ### macOS
-1. Descomprimir `Crashing-RDP-2.6.2-Mac.zip` en `Crashing-RDP-2.6.2-Mac`.
+1. Descomprimir `Crashing-RDP-2.6.3-Mac.zip` en `Crashing-RDP-2.6.3-Mac`.
 2. Hacer doble clic en `Crashing-RDP.command` (o ejecutar `./Crashing-RDP.command` desde Terminal).
    - Si Gatekeeper bloquea la primera ejecución: clic derecho -> **Abrir**, o `xattr -dr com.apple.quarantine .` seguido de `./Crashing-RDP.command`.
 

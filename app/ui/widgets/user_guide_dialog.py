@@ -81,6 +81,8 @@ _GUIDE_SECTIONS: list[tuple[str, str, str]] = [
 
 <h3>Barra superior de sesión</h3>
 <ul>
+  <li><b>Ctrl+Alt+Supr:</b> envía la secuencia segura <code>Ctrl+Alt+Supr</code> (<code>Ctrl+Alt+Del</code>) directamente al servidor conectado sin sacar la sesión del modo <b>Remoto</b> (mediante scan codes nativos formato RDCMan en <code>IMsRdpClientNonScriptable::SendKeys</code>).</li>
+  <li><b>Enviar mensaje a usuarios:</b> abre el diálogo con desplegable clickeable de usuarios conectados (o <i>Todos los usuarios</i> / <i>Escribir usuario manualmente...</i>) para enviar avisos emergentes con título y mensaje personalizado estilo Administrador de tareas, además del botón <b>Abrir en servidor (TaskMgr)</b>.</li>
   <li><b>Cámara:</b> captura una miniatura actualizada del escritorio remoto para la tarjeta de Inicio.</li>
   <li><b>Bloc compartido:</b> abre/cierra el bloc de notas e historial de portapapeles exclusivo de ese servidor.</li>
   <li><b>Reconectar:</b> reinicia la sesión al instante (el cierre anterior ocurre en segundo plano sin congelar la app).</li>
@@ -294,6 +296,8 @@ En el servidor: Enable-PSRemoting -Force</pre>
 
 <h3>Novedades recientes ({APP_VERSION} · {APP_LAST_MODIFIED})</h3>
 <ul>
+  <li><b>Enviar mensaje a usuarios RDP:</b> nuevo botón único en la barra superior de cada pestaña RDP para enviar mensajes emergentes con título personalizado a uno o todos los usuarios conectados (desplegable clickeable de sesiones activas, opción manual y acceso directo <i>Abrir en servidor (TaskMgr)</i>). Prioriza <b>WMI PktPrivacy</b> para cargar rápido sin esperar timeouts de WTS, con respaldo WTS+IPC$, WinRM y <code>msg.exe</code>.</li>
+  <li><b>Atajo <code>Ctrl+Alt+Supr</code> y mejoras de teclado remoto:</b> botón directo en la barra superior con scan codes nativos formato RDCMan (<code>PackScanCode</code>, <code>Delete = 0x153</code>) en <code>IMsRdpClientNonScriptable::SendKeys</code> y guarda de foco de la barra de sesión (<code>IsPointInsideSessionToolbar</code>) para que hacer clic en sus controles no saque la sesión de <b>Remoto</b> a <b>Local</b>.</li>
   <li><b>Crashing-POWER integrado (PowerShell 5.1, PowerShell 7+ y CMD):</b> nueva consola interactiva directa dentro de Crashing-RDP con autodetección de motores, diferenciación visual inmediata (<code>#05162E</code> PS 5.1, <code>#07101F</code> PS 7+, <code>#0C0C0C</code> CMD), resaltado de sintaxis en vivo estilo PSReadLine, historial <code>↑</code>/<code>↓</code>, <code>Tab</code>/<code>Esc</code>/<code>Ctrl+C</code>/<code>Ctrl+L</code>, selector <b>Equipo local</b> vs. servidores conectados (WinRM persistente), interruptor <b>Admin (UAC)</b> y menú <b>Accesos rápidos</b> adaptado a cada shell.</li>
   <li><b>Monitor de Recursos con procesos en vivo:</b> nueva tabla <b>PROCESOS EN EJECUCIÓN</b> (<i>Proceso</i>, <i>PID</i>, <i>CPU %</i>, <i>RAM MB</i>, <i>Usuario</i>) con filtro instantáneo y ordenamiento numérico real para detectar consumos de Excel, Great Plains/Dynamics, SQL, etc., en local (<code>psutil</code>) o Windows Server 2012–2025 (WMI/WinRM).</li>
   <li><b>Ping con resolución DNS y modo Paralelo (2–3 servidores):</b> muestra el nombre DNS/PTR e IP con la que responde cada host y permite monitorear hasta 3 servidores en paralelo en la misma ventana con adaptación responsive.</li>

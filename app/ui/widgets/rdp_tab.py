@@ -54,6 +54,7 @@ from app.services.rdp_launcher import (
     split_rdp_user,
 )
 from app.ui.theme import Colors, svg_icon
+from app.ui.widgets.send_message_dialog import SendUserMessageDialog
 from app.ui.widgets.shared_notes_panel import SharedNotesPanel
 
 _IS_WINDOWS = sys.platform == "win32"
@@ -282,6 +283,16 @@ class EmbeddedRdpTab(QWidget):
         self.btn_kbd_mode.clicked.connect(self._toggle_keyboard_focus)
         bl.addWidget(self.btn_kbd_mode)
 
+        # Quick Ctrl+Alt+Supr (Ctrl+Alt+Del) button for the connected server
+        if _IS_WINDOWS:
+            self.btn_cad = QPushButton("Ctrl+Alt+Supr")
+            self.btn_cad.setFixedHeight(24)
+            self.btn_cad.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.btn_cad.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.btn_cad.setToolTip("Enviar Ctrl+Alt+Supr (Ctrl+Alt+Del) al servidor conectado")
+            self.btn_cad.clicked.connect(self._send_cad)
+            bl.addWidget(self.btn_cad)
+
         # Anti-inactivity (Keep-Alive Zz crossed) toggle button
         self.btn_keepalive = QPushButton()
         self.btn_keepalive.setObjectName("IconBtn")
@@ -306,8 +317,17 @@ class EmbeddedRdpTab(QWidget):
         self.btn_suspend_min.toggled.connect(self._on_suspend_min_toggled)
         bl.addWidget(self.btn_suspend_min)
 
-        # Right-side action buttons in exact requested order:
-        # [Capturar miniatura] -> [Bloc de notas compartido] -> [Refrescar conexión] -> [Opciones]
+        # Right-side action buttons in exact order:
+        # [Enviar mensaje] -> [Capturar miniatura] -> [Bloc de notas compartido] -> [Refrescar conexión] -> [Opciones]
+        if _IS_WINDOWS:
+            self.btn_send_msg = QPushButton()
+            self.btn_send_msg.setObjectName("IconBtn")
+            self.btn_send_msg.setFixedSize(26, 26)
+            self.btn_send_msg.setToolTip("Enviar mensaje a usuario del servidor")
+            self.btn_send_msg.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.btn_send_msg.clicked.connect(self._open_send_message_dialog)
+            bl.addWidget(self.btn_send_msg)
+
         self.btn_capture = QPushButton()
         self.btn_capture.setObjectName("IconBtn")
         self.btn_capture.setFixedSize(26, 26)
@@ -488,6 +508,15 @@ class EmbeddedRdpTab(QWidget):
         err_fg = Colors.DANGER if Colors.IS_LIGHT else "#FCA5A5"
         self.lbl_error.setStyleSheet(f"color: {err_fg}; font-size: 12px;")
         self.btn_capture.setIcon(svg_icon("camera", Colors.TEXT_SECONDARY, 14))
+        if hasattr(self, "btn_send_msg"):
+            self.btn_send_msg.setIcon(svg_icon("message", Colors.CYAN, 14))
+        if hasattr(self, "btn_cad"):
+            self.btn_cad.setStyleSheet(
+                f"QPushButton {{ background-color: {Colors.BG_ELEVATED}; color: {Colors.TEXT_PRIMARY}; "
+                f"border: 1px solid {Colors.BORDER}; border-radius: 5px; font-size: 11px; font-weight: 600; "
+                f"padding: 0px 8px; }}"
+                f"QPushButton:hover {{ background-color: {Colors.BG_HOVER}; border-color: {Colors.CYAN}; }}"
+            )
         self.btn_reconnect.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 14))
         self.btn_more.setIcon(svg_icon("dots", Colors.TEXT_SECONDARY, 14))
         self._style_notes_button()
@@ -1426,6 +1455,53 @@ class EmbeddedRdpTab(QWidget):
             return
         if self._prompt_credentials(reason):
             self.connect_rdp(prompt_if_empty=False)
+
+    def _allow_host_foreground(self) -> None:
+        if not _IS_WINDOWS or not self._proc or self._proc.poll() is not None:
+            return
+        try:
+            ctypes.windll.user32.AllowSetForegroundWindow(int(self._proc.pid))
+        except Exception:
+            pass
+
+    def _dispatch_cad(self) -> None:
+        if self._shutting_down:
+            return
+        self._allow_host_foreground()
+        self._send_cmd("SEND_CAD")
+
+    def _send_cad(self) -> None:
+        if self._shutting_down:
+            return
+        self._allow_host_foreground()
+        QTimer.singleShot(20, self._dispatch_cad)
+
+    def _open_remote_taskmgr(self) -> None:
+        if self._shutting_down:
+            return
+        if self._child_hwnd and self.isVisible():
+            self.set_ax_visible(True)
+        self._allow_host_foreground()
+        QTimer.singleShot(120, lambda: self._send_cmd("SEND_TASKMGR") if not self._shutting_down else None)
+
+    def _open_send_message_dialog(self) -> None:
+        if self._shutting_down:
+            return
+        self.release_remote_keyboard()
+        was_ax = bool(self._child_hwnd) and self.isVisible()
+        if was_ax:
+            self.set_ax_visible(False)
+        try:
+            dlg = SendUserMessageDialog(
+                self.conn,
+                on_open_remote_taskmgr=self._open_remote_taskmgr,
+                parent=self.window(),
+            )
+            dlg.exec()
+            dlg.deleteLater()
+        finally:
+            if was_ax and not self._shutting_down and self._proc and self._proc.poll() is None:
+                self.set_ax_visible(True)
 
     def _open_menu(self) -> None:
         self.release_remote_keyboard()

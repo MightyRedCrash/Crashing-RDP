@@ -53,6 +53,7 @@ namespace CrashingRdpHost
         public const int VK_MENU = 0x12;
         public const int VK_ESCAPE = 0x1B;
         public const int VK_SPACE = 0x20;
+        public const int VK_END = 0x23;
         public const int VK_SNAPSHOT = 0x2C;
         public const int VK_LWIN = 0x5B;
         public const int VK_RWIN = 0x5C;
@@ -63,6 +64,10 @@ namespace CrashingRdpHost
         public const int VK_RCONTROL = 0xA3;
         public const int VK_LMENU = 0xA4;
         public const int VK_RMENU = 0xA5;
+
+        public const uint INPUT_KEYBOARD = 1;
+        public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        public const uint KEYEVENTF_KEYUP = 0x0002;
 
         public const uint LLKHF_EXTENDED = 0x01;
         public const uint LLKHF_INJECTED = 0x10;
@@ -111,6 +116,53 @@ namespace CrashingRdpHost
             public UIntPtr dwExtraInfo;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MOUSEINPUT
+        {
+            public int dx;
+            public int dy;
+            public uint mouseData;
+            public uint dwFlags;
+            public uint time;
+            public UIntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KEYBDINPUT
+        {
+            public ushort wVk;
+            public ushort wScan;
+            public uint dwFlags;
+            public uint time;
+            public UIntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct HARDWAREINPUT
+        {
+            public uint uMsg;
+            public ushort wParamL;
+            public ushort wParamH;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        public struct INPUTUNION
+        {
+            [FieldOffset(0)]
+            public MOUSEINPUT mi;
+            [FieldOffset(0)]
+            public KEYBDINPUT ki;
+            [FieldOffset(0)]
+            public HARDWAREINPUT hi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct INPUT
+        {
+            public uint type;
+            public INPUTUNION u;
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
 
@@ -141,6 +193,24 @@ namespace CrashingRdpHost
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
@@ -698,10 +768,10 @@ namespace CrashingRdpHost
                         new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE },
                         new int[]
                         {
-                            PackKeyData(0x1D, false, false, false), // LControl down
-                            PackKeyData(0x2F, false, false, false), // V down
-                            PackKeyData(0x2F, false, true, false),  // V up
-                            PackKeyData(0x1D, false, true, false)   // LControl up
+                            PackScanCode(0x1D, false), // LControl down
+                            PackScanCode(0x2F, false), // V down
+                            PackScanCode(0x2F, false), // V up
+                            PackScanCode(0x1D, false)  // LControl up
                         }
                     );
                 };
@@ -803,6 +873,20 @@ namespace CrashingRdpHost
             return true;
         }
 
+        // Treats clicks on the Qt session toolbar directly above the RDP canvas (Ctrl+Alt+Supr, etc.)
+        // as part of the remote session so toolbar actions never kick focus back to "Local".
+        private bool IsPointInsideSessionToolbar(NativeMethods.POINT pt)
+        {
+            if (!Visible || !IsHandleCreated || !NativeMethods.IsWindowVisible(Handle))
+                return false;
+            if (!IsOurWindowForeground())
+                return false;
+            NativeMethods.RECT rc;
+            if (!NativeMethods.GetWindowRect(Handle, out rc))
+                return false;
+            return pt.X >= rc.Left && pt.X < rc.Right && pt.Y >= (rc.Top - 52) && pt.Y < rc.Top;
+        }
+
         private IntPtr FindInputHwnd()
         {
             if (_ax == null || _ax.IsDisposed || !_ax.IsHandleCreated)
@@ -846,14 +930,12 @@ namespace CrashingRdpHost
             return _ax.Handle;
         }
 
-        // Packs Win32 WM_KEYDOWN / WM_KEYUP lParam bit layout expected by IMsRdpClientNonScriptable::SendKeys
-        private static int PackKeyData(uint scanCode, bool isExtended, bool isKeyUp, bool altContext)
+        // IMsRdpClientNonScriptable::SendKeys (as used by Microsoft RDCMan SendKeys.cs)
+        // expects raw hardware scan codes in the low byte (NOT WM_KEYDOWN lParam << 16),
+        // with 0x100 set for extended keys (e.g. Delete = 0x153, End = 0x14F, LWin = 0x15B).
+        private static int PackScanCode(uint scanCode, bool isExtended)
         {
-            uint lp = 1u | ((scanCode & 0xFFu) << 16);
-            if (isExtended) lp |= (1u << 24);
-            if (altContext) lp |= (1u << 29);
-            if (isKeyUp) lp |= (1u << 30) | (1u << 31);
-            return unchecked((int)lp);
+            return (int)((scanCode & 0xFFu) | (isExtended ? 0x100u : 0u));
         }
 
         // Invokes IMsRdpClientNonScriptable::SendKeys directly via COM vtable slot 14 on the STA UI thread.
@@ -949,8 +1031,8 @@ namespace CrashingRdpHost
             short[] ku = new short[] { VARIANT_FALSE, VARIANT_TRUE };
             int[] kd = new int[]
             {
-                PackKeyData(sc, true, false, false),
-                PackKeyData(sc, true, true, false)
+                PackScanCode(sc, true),
+                PackScanCode(sc, true)
             };
             if (!SendRdpScancodes(ku, kd))
             {
@@ -958,10 +1040,10 @@ namespace CrashingRdpHost
                     new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE },
                     new int[]
                     {
-                        PackKeyData(0x1D, false, false, false),
-                        PackKeyData(0x01, false, false, false),
-                        PackKeyData(0x01, false, true, false),
-                        PackKeyData(0x1D, false, true, false)
+                        PackScanCode(0x1D, false),
+                        PackScanCode(0x01, false),
+                        PackScanCode(0x01, false),
+                        PackScanCode(0x1D, false)
                     });
             }
         }
@@ -978,7 +1060,7 @@ namespace CrashingRdpHost
                 {
                     SendRdpScancodes(
                         new short[] { VARIANT_TRUE },
-                        new int[] { PackKeyData(sc, true, true, false) });
+                        new int[] { PackScanCode(sc, true) });
                 }
             }
             if (_remoteAltComboUsed)
@@ -988,9 +1070,78 @@ namespace CrashingRdpHost
                 {
                     SendRdpScancodes(
                         new short[] { VARIANT_TRUE },
-                        new int[] { PackKeyData(0x38, false, true, false) });
+                        new int[] { PackScanCode(0x38, false) });
                 }
             }
+        }
+
+        private void FocusRdpForInput()
+        {
+            IntPtr target = FindInputHwnd();
+            uint curThread = NativeMethods.GetCurrentThreadId();
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            uint fgThread = fg != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(fg, IntPtr.Zero) : 0;
+            bool attached = false;
+            try
+            {
+                if (fgThread != 0 && fgThread != curThread)
+                {
+                    attached = NativeMethods.AttachThreadInput(curThread, fgThread, true);
+                }
+                try { this.Activate(); } catch { }
+                try { NativeMethods.SetForegroundWindow(this.Handle); } catch { }
+                try { NativeMethods.BringWindowToTop(this.Handle); } catch { }
+                try
+                {
+                    if (_ax != null && !_ax.IsDisposed)
+                    {
+                        _ax.Select();
+                        _ax.Focus();
+                    }
+                }
+                catch { }
+                if (target != IntPtr.Zero)
+                {
+                    try { NativeMethods.SetFocus(target); } catch { }
+                }
+            }
+            finally
+            {
+                if (attached)
+                {
+                    try { NativeMethods.AttachThreadInput(curThread, fgThread, false); } catch { }
+                }
+            }
+            SetRemoteFocused(true);
+        }
+
+        private static NativeMethods.INPUT MakeKeyInput(ushort vk, ushort scan, uint flags)
+        {
+            var inp = new NativeMethods.INPUT();
+            inp.type = NativeMethods.INPUT_KEYBOARD;
+            inp.u.ki.wVk = vk;
+            inp.u.ki.wScan = scan;
+            inp.u.ki.dwFlags = flags;
+            inp.u.ki.time = 0;
+            inp.u.ki.dwExtraInfo = UIntPtr.Zero;
+            return inp;
+        }
+
+        // Synthesizes local Ctrl+Alt+End via Win32 SendInput so mstscax.dll's native SAS translator
+        // dispatches the official remote Ctrl+Alt+Del security screen to Windows Server.
+        private static bool SendLocalCtrlAltEnd()
+        {
+            var inputs = new NativeMethods.INPUT[]
+            {
+                MakeKeyInput((ushort)NativeMethods.VK_LCONTROL, 0x1D, 0),
+                MakeKeyInput((ushort)NativeMethods.VK_LMENU, 0x38, 0),
+                MakeKeyInput((ushort)NativeMethods.VK_END, 0x4F, NativeMethods.KEYEVENTF_EXTENDEDKEY),
+                MakeKeyInput((ushort)NativeMethods.VK_END, 0x4F, NativeMethods.KEYEVENTF_EXTENDEDKEY | NativeMethods.KEYEVENTF_KEYUP),
+                MakeKeyInput((ushort)NativeMethods.VK_LMENU, 0x38, NativeMethods.KEYEVENTF_KEYUP),
+                MakeKeyInput((ushort)NativeMethods.VK_LCONTROL, 0x1D, NativeMethods.KEYEVENTF_KEYUP)
+            };
+            uint sent = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
+            return sent == inputs.Length;
         }
 
         private void ReleaseLocalRdpFocus()
@@ -1101,7 +1252,7 @@ namespace CrashingRdpHost
                                 catch { }
                             }
                         }
-                        else if (_remoteFocused)
+                        else if (_remoteFocused && !IsPointInsideSessionToolbar(info.pt))
                         {
                             ScheduleRemoteFocus(false);
                         }
@@ -1585,6 +1736,52 @@ namespace CrashingRdpHost
                 {
                     SendRemoteWindowsStartMenu(0x5B);
                 }
+                else if (cmd == "SEND_TASKMGR")
+                {
+                    try { NativeMethods.SetForegroundWindow(this.Handle); } catch { }
+                    IntPtr targetTm = FindInputHwnd();
+                    if (targetTm != IntPtr.Zero)
+                    {
+                        try { NativeMethods.SetFocus(targetTm); } catch { }
+                    }
+                    SetRemoteFocused(true);
+                    SendRdpScancodes(
+                        new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE, VARIANT_TRUE },
+                        new int[]
+                        {
+                            PackScanCode(0x1D, false), // LCtrl down
+                            PackScanCode(0x2A, false), // LShift down
+                            PackScanCode(0x01, false), // Esc down
+                            PackScanCode(0x01, false), // Esc up
+                            PackScanCode(0x2A, false), // LShift up
+                            PackScanCode(0x1D, false)  // LCtrl up
+                        });
+                }
+                else if (cmd == "SEND_CAD")
+                {
+                    if (!_connected || _ax == null || _ax.IsDisposed)
+                        return;
+                    ReleaseStuckRemoteModifiers();
+                    FocusRdpForInput();
+                    Application.DoEvents();
+                    Thread.Sleep(45);
+                    // Primary: official IMsRdpClientNonScriptable::SendKeys Ctrl+Alt+Del (ext 0x53)
+                    bool okCad = SendRdpScancodes(
+                        new short[] { VARIANT_FALSE, VARIANT_FALSE, VARIANT_FALSE, VARIANT_TRUE, VARIANT_TRUE, VARIANT_TRUE },
+                        new int[]
+                        {
+                            PackScanCode(0x1D, false), // LCtrl down
+                            PackScanCode(0x38, false), // LAlt down
+                            PackScanCode(0x53, true),  // Del down (ext 0x153)
+                            PackScanCode(0x53, true),  // Del up (ext 0x153)
+                            PackScanCode(0x38, false), // LAlt up
+                            PackScanCode(0x1D, false)  // LCtrl up
+                        });
+                    if (!okCad)
+                    {
+                        SendLocalCtrlAltEnd();
+                    }
+                }
                 else if (cmd == "KEEPALIVE_TICK")
                 {
                     SendKeepAliveNudge();
@@ -1660,8 +1857,8 @@ namespace CrashingRdpHost
                     new short[] { VARIANT_FALSE, VARIANT_TRUE },
                     new int[]
                     {
-                        PackKeyData(0x66, false, false, false),
-                        PackKeyData(0x66, false, true, false)
+                        PackScanCode(0x66, false),
+                        PackScanCode(0x66, false)
                     });
 
                 // 2. Secondary (when visible): subtle 1px alternating WM_MOUSEMOVE inside client area

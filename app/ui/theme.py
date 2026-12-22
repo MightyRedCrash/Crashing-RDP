@@ -587,6 +587,7 @@ _SVG_PATHS: dict[str, str] = {
         '<line x1="12" y1="7" x2="12" y2="13.2" stroke-width="2.4"/>'
         '<circle cx="12" cy="16.8" r="1.35" fill="currentColor" stroke="none"/>'
     ),
+    "message": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     "dot": '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
     "dots": '<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>',
     "transfer": '<path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/>',
