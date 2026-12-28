@@ -1,4 +1,4 @@
 """Central version and release metadata for Crashing-RDP."""
 
-APP_VERSION = "2.6.4"
+APP_VERSION = "2.6.5"
 APP_LAST_MODIFIED = "28/12/2026"

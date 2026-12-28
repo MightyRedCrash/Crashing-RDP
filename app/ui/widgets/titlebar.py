@@ -21,6 +21,7 @@ from app.ui.theme import (
     THEME_PRESETS,
     Colors,
     build_themed_logo_pixmap,
+    build_wordmark_pixmap,
     get_theme_group,
     svg_icon,
 )
@@ -66,8 +67,14 @@ class AntigravityTitleBar(QWidget):
         self.logo_lbl.setFixedSize(20, 20)
         layout.addWidget(self.logo_lbl)
 
-        self.title_lbl = QLabel(f"Crashing-RDP {APP_VERSION}")
+        self.title_lbl = QLabel()
+        self.title_lbl.setToolTip(f"Crashing-RDP {APP_VERSION}")
+        self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.title_lbl)
+
+        self.version_lbl = QLabel(APP_VERSION)
+        self.version_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.version_lbl)
 
         layout.addStretch(1)
 
@@ -162,43 +169,18 @@ class AntigravityTitleBar(QWidget):
         self.btn_menu.setIcon(svg_icon("sidebar", Colors.TEXT_SECONDARY, 16))
         self.logo_lbl.setPixmap(build_themed_logo_pixmap(20))
 
+        wm_pm = build_wordmark_pixmap(17)
+        self.title_lbl.setPixmap(wm_pm)
+        self.title_lbl.setFixedSize(int(round(wm_pm.width() / wm_pm.devicePixelRatio())), int(round(wm_pm.height() / wm_pm.devicePixelRatio())))
+        self.title_lbl.setStyleSheet("background: transparent; padding: 0px;")
+
         tid = Colors.CURRENT_THEME
-        if tid == "matrix":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13px; font-weight: 700; "
-                f"letter-spacing: 0.7px; color: {Colors.TEXT_PRIMARY};"
-            )
-        elif tid == "vapewave":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13.5px; font-weight: 700; "
-                f"font-style: italic; letter-spacing: 0.8px; color: {Colors.CYAN};"
-            )
-        elif tid == "portal2":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13px; font-weight: 700; "
-                f"letter-spacing: 0.6px; color: {Colors.TEXT_PRIMARY};"
-            )
-        elif tid == "black_mesa":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13.5px; font-weight: 700; "
-                f"letter-spacing: 0.8px; color: {Colors.ACCENT_BORDER};"
-            )
-        elif tid == "older_brother":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13px; font-weight: 700; "
-                f"letter-spacing: 0.3px; color: {Colors.ACCENT_BORDER};"
-            )
-        elif tid == "frost_throne":
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13.5px; font-weight: 700; "
-                f"letter-spacing: 0.9px; color: {Colors.PILL_TEXT};"
-            )
-        else:
-            title_css = (
-                f"font-family: {Colors.FONT_FAMILY}; font-size: 13px; font-weight: 600; "
-                f"color: {Colors.TEXT_PRIMARY};"
-            )
-        self.title_lbl.setStyleSheet(title_css)
+        ver_color = Colors.PILL_TEXT if tid == "frost_throne" else (Colors.CYAN if tid in ("vapewave", "scifi") else Colors.ACCENT_BORDER)
+        self.version_lbl.setStyleSheet(
+            f"font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 10px; font-weight: 700; "
+            f"color: {ver_color}; background: {Colors.BG_SURFACE}; "
+            f"border: 1px solid {Colors.BORDER_SUBTLE}; border-radius: 5px; padding: 1px 5px;"
+        )
 
         self.search_input.setStyleSheet(
             f"QLineEdit {{ background-color: {Colors.BG_SURFACE}; border: 1px solid {Colors.BORDER_SUBTLE}; "

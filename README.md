@@ -1,19 +1,21 @@
-# Crashing-RDP Versión 2.6.4
+# Crashing-RDP Versión 2.6.5
 
 **Desarrollado por Crashing Games** · Aplicación de escritorio multiplataforma (**Windows** portable + paquetes nativos para **Linux** y **macOS**) desarrollada en **Python + PySide6** con soporte RDP/VNC multipestaña, consola integrada multi-shell (**Crashing-POWER**), monitoreo en tiempo real con procesos en vivo, alertas por WhatsApp y herramientas de administración para servidores Windows.
 
-## Descargas (v2.6.4)
+## Descargas (v2.6.5)
 
 | Plataforma | Paquete | Enlace directo |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.4.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.4/Crashing-RDP-2.6.4.zip) |
+| **Windows 10 / 11 / Server 2016+ (Portable .exe)** | `Crashing-RDP-2.6.5.zip` | [Descargar Windows Portable](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.5/Crashing-RDP-2.6.5.zip) |
 | **Windows Server 2012 / 2012 R2 (Legacy)** | `Crashing-RDP-2.5.7-WinServer2012.zip` | [Descargar Server 2012 / Legacy](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.5.7/Crashing-RDP-2.5.7-WinServer2012.zip) |
-| **Linux (X11 / Wayland)** | `Crashing-RDP-2.6.4-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.4/Crashing-RDP-2.6.4-Linux.zip) |
-| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.6.4-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.4/Crashing-RDP-2.6.4-Mac.zip) |
+| **Linux (X11 / Wayland)** | `Crashing-RDP-2.6.5-Linux.zip` | [Descargar para Linux](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.5/Crashing-RDP-2.6.5-Linux.zip) |
+| **macOS (Apple Silicon / Intel)** | `Crashing-RDP-2.6.5-Mac.zip` | [Descargar para macOS](https://github.com/MightyRedCrash/Crashing-RDP/releases/download/v2.6.5/Crashing-RDP-2.6.5-Mac.zip) |
 
-También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.4` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
+También podés acceder a todas las versiones publicadas desde [GitHub Releases (`v2.6.5` / Latest)](https://github.com/MightyRedCrash/Crashing-RDP/releases/latest).
 
-## Funcionalidades principales (v2.6.4)
+## Funcionalidades principales (v2.6.5)
+
+- **Logo tipográfico personalizado en barra superior**: nuevo wordmark vectorial HiDPI 2× con geometría chamfered/rounded que se adapta automáticamente a todos los temas y colores de énfasis, acompañado de un badge compacto de versión.
 
 - **Panel de Estado → Expandir abre el Monitor completo (con procesos en vivo)** y **Selector libre de puerto en conexiones VNC/RDP**: expandir un servidor fijado (o el equipo local) navega directo al **Monitor** con gráficas y tabla de **procesos en ejecución**, y el diálogo de conexión incluye un campo numérico **`Puerto:`** (`1–65535`) con auto-ajuste `3389 ↔ 5900` sin pisar puertos personalizados.
 
@@ -32,7 +34,7 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 ## Inicio rápido por plataforma
 
 ### Windows 10 / 11 / Server 2016+ (y Windows Server 2012 / 2012 R2)
-1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.6.4.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
+1. Si estás en **Windows 10, 11 o Server 2016–2025**, descargá `Crashing-RDP-2.6.5.zip`. Si estás en **Windows Server 2012 / 2012 R2** (o Windows 7 SP1 / 8.1), descargá `Crashing-RDP-2.5.7-WinServer2012.zip` (compilado sobre Python 3.8 + Qt 5.15; si el Server 2012 no tiene actualizaciones al día y pide CRT universal, instalá `KB2999226`).
 2. Antes de descomprimir (recomendado), hacé clic derecho en el `.zip` -> **Propiedades** -> tildá **Desbloquear** -> **Aceptar**.
 3. Descomprimir y, en cada PC Windows donde lo uses por primera vez, ejecutá una sola vez **`Instalar-Certificado-Crashing-Games.bat`** (incluido en el ZIP) para instalar el certificado público de firma de código de **Crashing Games** (`Crashing-Games-CodeSigning.cer`) y evitar el aviso de SmartScreen en tus equipos.
 4. Ejecutar `Crashing-RDP.exe` (crea automáticamente su carpeta local `data/` junto al ejecutable).
@@ -41,14 +43,14 @@ También podés acceder a todas las versiones publicadas desde [GitHub Releases 
 
 ### Linux
 ```bash
-unzip Crashing-RDP-2.6.4-Linux.zip
-cd Crashing-RDP-2.6.4-Linux
+unzip Crashing-RDP-2.6.5-Linux.zip
+cd Crashing-RDP-2.6.5-Linux
 ./run-linux.sh
 ```
 *(Crea `.venv`, instala dependencias de `requirements.txt` y lanza `main.py`. Requiere Python 3.10+ y FreeRDP, p. ej. `freerdp2-x11` o `freerdp3-x11`).*
 
 ### macOS
-1. Descomprimir `Crashing-RDP-2.6.4-Mac.zip` en `Crashing-RDP-2.6.4-Mac`.
+1. Descomprimir `Crashing-RDP-2.6.5-Mac.zip` en `Crashing-RDP-2.6.5-Mac`.
 2. Hacer doble clic en `Crashing-RDP.command` (o ejecutar `./Crashing-RDP.command` desde Terminal).
    - Si Gatekeeper bloquea la primera ejecución: clic derecho -> **Abrir**, o `xattr -dr com.apple.quarantine .` seguido de `./Crashing-RDP.command`.
 

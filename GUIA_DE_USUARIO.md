@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.6.4
+# Guía de Usuario — Crashing-RDP Versión 2.6.5
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (**RDP** y **VNC / RFB**), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -155,8 +155,9 @@ Integrado directamente dentro de **HERRAMIENTAS** (debajo de **Crashing-POWER**)
 ## 11. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.6.4`
+- **Versión**: `2.6.5`
 - **Última fecha de modificación**: `28/12/2026`
+- **Novedades v2.6.5**: **Logo tipográfico personalizado en la barra superior** (wordmark vectorial SVG HiDPI 2× con geometría chamfered/rounded) adaptable automáticamente a todos los temas y colores de énfasis, junto a un badge compacto de versión.
 - **Novedades v2.6.4**: **Panel de Estado → Expandir abre el Monitor completo** del servidor seleccionado (o **PC local**), mostrando gráficas y **procesos en ejecución** en vivo; y **Selector libre de puerto (`1–65535`) en conexiones VNC/RDP** con auto-ajuste `3389 ↔ 5900` sin pisar puertos personalizados (manteniendo soporte `IP:puerto`).
 - **Novedades v2.6.3**: **Envío de mensajes a usuarios RDP** desde un único botón directo en la barra superior de la pestaña RDP (desplegable clickeable de hasta 18 usuarios conectados, *Todos los usuarios*, entrada manual, botón *Abrir en servidor (TaskMgr)*, ocultamiento automático de `RdpHost` durante el diálogo y cascada rápida **WMI `PktPrivacy` primero** → WTS+IPC$ → WinRM → `msg.exe`) y botón **`Ctrl+Alt+Supr`** corregido con scan codes nativos formato RDCMan (`PackScanCode`, `Delete = 0x153`) y guarda de foco `IsPointInsideSessionToolbar` para que la barra superior nunca saque la sesión de **Remoto** a **Local**.
 - **Novedades v2.6.2**: **Crashing-POWER** integrado (multi-shell auto-detectado **PowerShell 5.1** `#05162E` / **PowerShell 7+** `#07101F` / **CMD** `#0C0C0C`, resaltado de sintaxis en vivo estilo PSReadLine, historial `↑`/`↓`, WinRM persistente en servidores conectados, elevación **Admin UAC** y menú **Accesos rápidos** adaptado a cada motor), **Monitor de Recursos con procesos en vivo** (`psutil` + WMI/WinRM para Server 2012–2025, filtro y orden numérico), **Ping con resolución DNS + modo Paralelo (2–3 servidores)** y refinamientos de sidebar (`Crashing-POWER` arriba de `Crashing-Alerts!` + recuadro redondeado en el ícono `!` rojo `#FF1E2D`). Además incluye todo lo de `2.6.1` (**Drag & Drop** en RDP, auto-actualizador UTF-8, VNC asíncrono, Windows Update 4 capas Server 2012–2025, grupos Chrome, bilingüe ES/EN y cliente RDP predeterminado).

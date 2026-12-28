@@ -708,6 +708,302 @@ def build_app_icon() -> QIcon:
     return icon
 
 
+# Custom geometric chamfered-rounded wordmark glyphs inspired by the user's "mastermind" reference.
+# Coordinate system: y = 0 (ascender cap) .. 100 (flat baseline), x-height = 14..100, zero descenders.
+# Format: char -> (advance_width, [outer_polygon, ...hole_polygons]) rendered with fill-rule="evenodd".
+_WORDMARK_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = {
+    "C": (
+        78.0,
+        [
+            [
+                (18, 12), (76, 12), (76, 36), (30, 36), (26, 40), (26, 72),
+                (30, 76), (76, 76), (76, 100), (18, 100), (0, 82), (0, 30),
+            ]
+        ],
+    ),
+    "r": (
+        64.0,
+        [
+            [
+                (18, 14), (62, 14), (62, 38), (32, 38), (26, 44), (26, 100),
+                (0, 100), (0, 32),
+            ]
+        ],
+    ),
+    "a": (
+        82.0,
+        [
+            [
+                (20, 14), (62, 14), (80, 32), (82, 100), (55, 100), (55, 76),
+                (27, 76), (27, 100), (0, 100), (2, 32),
+            ],
+            [(30, 36), (52, 36), (52, 54), (30, 54)],
+        ],
+    ),
+    "s": (
+        78.0,
+        [
+            [
+                (18, 14), (76, 14), (76, 36), (26, 36), (26, 46), (62, 46),
+                (78, 62), (78, 84), (62, 100), (2, 100), (2, 78), (52, 78),
+                (52, 68), (16, 68), (0, 52), (0, 30),
+            ]
+        ],
+    ),
+    "h": (
+        82.0,
+        [
+            [
+                (0, 2), (26, 2), (26, 14), (64, 14), (82, 32), (82, 100),
+                (56, 100), (56, 40), (26, 40), (26, 100), (0, 100),
+            ]
+        ],
+    ),
+    "i": (
+        34.0,
+        [
+            [
+                (3, 14), (29, 14), (29, 49), (32, 55), (32, 100), (5, 100),
+                (5, 62), (3, 55),
+            ]
+        ],
+    ),
+    "n": (
+        82.0,
+        [
+            [
+                (18, 14), (64, 14), (82, 32), (82, 100), (55, 100), (55, 42),
+                (49, 36), (33, 36), (27, 42), (27, 100), (0, 100), (0, 32),
+            ]
+        ],
+    ),
+    "g": (
+        82.0,
+        [
+            [
+                (18, 14), (80, 14), (80, 36), (30, 36), (26, 40), (26, 74),
+                (30, 78), (56, 78), (56, 66), (40, 66), (40, 48), (82, 48),
+                (82, 82), (64, 100), (18, 100), (0, 82), (0, 32),
+            ]
+        ],
+    ),
+    "-": (
+        46.0,
+        [
+            [
+                (8, 48), (38, 48), (44, 54), (44, 62), (38, 68), (8, 68),
+                (2, 62), (2, 54),
+            ]
+        ],
+    ),
+    "R": (
+        82.0,
+        [
+            [
+                (0, 12), (64, 12), (82, 30), (82, 48), (66, 60), (82, 74),
+                (82, 100), (55, 100), (55, 78), (47, 70), (26, 70), (26, 100),
+                (0, 100),
+            ],
+            [(26, 33), (53, 33), (56, 36), (56, 46), (53, 49), (26, 49)],
+        ],
+    ),
+    "D": (
+        82.0,
+        [
+            [(0, 12), (62, 12), (82, 32), (82, 80), (62, 100), (0, 100)],
+            [(26, 36), (49, 36), (56, 43), (56, 69), (49, 76), (26, 76)],
+        ],
+    ),
+    "P": (
+        78.0,
+        [
+            [(0, 12), (60, 12), (78, 30), (78, 52), (60, 70), (26, 70), (26, 100), (0, 100)],
+            [(26, 34), (49, 34), (52, 37), (52, 45), (49, 48), (26, 48)],
+        ],
+    ),
+    "u": (
+        82.0,
+        [
+            [
+                (0, 14), (27, 14), (27, 72), (33, 78), (49, 78), (55, 72),
+                (55, 14), (82, 14), (82, 82), (64, 100), (18, 100), (0, 82),
+            ]
+        ],
+    ),
+    "t": (
+        64.0,
+        [
+            [
+                (10, 0), (36, 0), (36, 14), (62, 14), (62, 36), (36, 36),
+                (36, 74), (40, 78), (64, 78), (64, 100), (26, 100), (10, 84),
+                (10, 36), (0, 36), (0, 14), (10, 14),
+            ]
+        ],
+    ),
+}
+
+
+def _rounded_poly_svg_d(
+    points: list[tuple[float, float]],
+    offset_x: float = 0.0,
+    radius: float = 4.0,
+) -> str:
+    """Converts a closed polygon into smooth SVG M/L/Q/Z path commands with rounded vertices."""
+    n = len(points)
+    if n < 3:
+        return ""
+    parts: list[str] = []
+    for i in range(n):
+        prev_pt = points[(i - 1) % n]
+        cur_pt = points[i]
+        next_pt = points[(i + 1) % n]
+
+        v1x, v1y = prev_pt[0] - cur_pt[0], prev_pt[1] - cur_pt[1]
+        v2x, v2y = next_pt[0] - cur_pt[0], next_pt[1] - cur_pt[1]
+        l1 = (v1x * v1x + v1y * v1y) ** 0.5
+        l2 = (v2x * v2x + v2y * v2y) ** 0.5
+        if l1 < 1e-4 or l2 < 1e-4:
+            continue
+        r = min(radius, l1 * 0.42, l2 * 0.42)
+        p1x = cur_pt[0] + (v1x / l1) * r + offset_x
+        p1y = cur_pt[1] + (v1y / l1) * r
+        cpx = cur_pt[0] + offset_x
+        cpy = cur_pt[1]
+        p2x = cur_pt[0] + (v2x / l2) * r + offset_x
+        p2y = cur_pt[1] + (v2y / l2) * r
+
+        if i == 0:
+            parts.append(f"M{p1x:.2f},{p1y:.2f}")
+        else:
+            parts.append(f"L{p1x:.2f},{p1y:.2f}")
+        parts.append(f"Q{cpx:.2f},{cpy:.2f} {p2x:.2f},{p2y:.2f}")
+    parts.append("Z")
+    return " ".join(parts)
+
+
+def _theme_wordmark_colors(
+    theme_id: str | None = None,
+) -> tuple[str, str, str, str, str]:
+    """Returns (primary_fg, accent_start, accent_end, rust_start, rust_end) for the theme."""
+    tid = theme_id or Colors.CURRENT_THEME
+    if tid == "matrix":
+        return "#ECFDF5", "#22C55E", "#39FF14", "#EC4899", "#FF2E97"
+    if tid == "scifi":
+        return "#F0F9FF", "#38BDF8", "#BAE6FD", "#EC4899", "#FF2E97"
+    if tid == "portal2":
+        return "#F8FAFC", "#00A8FF", "#FF7A00", "#EC4899", "#FF2E97"
+    if tid == "black_mesa":
+        return "#FFFBEB", "#F97316", "#FACC15", "#EC4899", "#FF2E97"
+    if tid == "older_brother":
+        return "#F8FAFC", Colors.ACCENT, Colors.ACCENT_HOVER, "#EC4899", "#FF2E97"
+    if tid == "vapewave":
+        return "#FDF2F8", "#FF2A85", "#00F0FF", "#EC4899", "#FF2E97"
+    if tid == "frost_throne":
+        return "#F0F9FF", "#38BDF8", "#E0F2FE", "#EC4899", "#FF2E97"
+    return "#F8FAFC", Colors.ACCENT, Colors.CYAN, "#EC4899", "#FF2E97"
+
+
+def build_wordmark_svg(
+    text: str = "Crashing-RDP",
+    primary_color: str | None = None,
+    accent_color: str | None = None,
+    accent_end: str | None = None,
+    rust_color: str | None = None,
+    theme_id: str | None = None,
+    tracking: float = 8.0,
+) -> tuple[str, float, float]:
+    """Builds the custom chamfered-geometric wordmark SVG and returns (svg_xml, vb_w, vb_h)."""
+    t_pri, t_acc1, t_acc2, t_rust1, t_rust2 = _theme_wordmark_colors(theme_id)
+    fg = primary_color or t_pri
+    acc1 = accent_color or t_acc1
+    acc2 = accent_end or t_acc2
+    r1 = rust_color or t_rust1
+    r2 = t_rust2
+
+    # Split text into color segments: "Crashing" (primary), "-RDP" (accent grad), "-Rust" (magenta grad).
+    seg_ranges: list[tuple[int, int, str]] = []
+    if text.startswith("Crashing-RDP-Rust"):
+        seg_ranges = [(0, 8, "primary"), (8, 12, "accent"), (12, len(text), "rust")]
+    elif text.startswith("Crashing-RDP"):
+        seg_ranges = [(0, 8, "primary"), (8, len(text), "accent")]
+    else:
+        seg_ranges = [(0, len(text), "primary")]
+
+    def _seg_fill(idx: int) -> str:
+        for start, end, kind in seg_ranges:
+            if start <= idx < end:
+                if kind == "accent":
+                    return "url(#wmAcc)"
+                if kind == "rust":
+                    return "url(#wmRust)"
+                return fg
+        return fg
+
+    x = 4.0
+    paths: list[str] = []
+    for i, ch in enumerate(text):
+        glyph = _WORDMARK_GLYPHS.get(ch)
+        if glyph is None:
+            x += 28.0
+            continue
+        adv, contours = glyph
+        d_parts = [_rounded_poly_svg_d(poly, offset_x=x, radius=4.0) for poly in contours]
+        d = " ".join(p for p in d_parts if p)
+        if d:
+            fill = _seg_fill(i)
+            paths.append(f'<path d="{d}" fill="{fill}" fill-rule="evenodd"/>')
+        x += adv + (tracking if i + 1 < len(text) else 0.0)
+
+    vb_w = x + 4.0
+    vb_h = 104.0
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vb_w:.1f} {vb_h:.1f}" '
+        f'width="{vb_w:.1f}" height="{vb_h:.1f}">'
+        f"<defs>"
+        f'<linearGradient id="wmAcc" x1="0%" y1="0%" x2="100%" y2="0%">'
+        f'<stop offset="0%" stop-color="{acc1}"/>'
+        f'<stop offset="100%" stop-color="{acc2}"/>'
+        f"</linearGradient>"
+        f'<linearGradient id="wmRust" x1="0%" y1="0%" x2="100%" y2="0%">'
+        f'<stop offset="0%" stop-color="{r1}"/>'
+        f'<stop offset="100%" stop-color="{r2}"/>'
+        f"</linearGradient>"
+        f"</defs>"
+        + "".join(paths)
+        + "</svg>"
+    )
+    return svg, vb_w, vb_h
+
+
+_WORDMARK_CACHE: dict[tuple, QPixmap] = {}
+
+
+def build_wordmark_pixmap(
+    height: int = 17,
+    text: str = "Crashing-RDP",
+    theme_id: str | None = None,
+) -> QPixmap:
+    """Renders the custom Crashing-RDP wordmark at crisp 2x HiDPI resolution with caching."""
+    tid = theme_id or Colors.CURRENT_THEME
+    key = (tid, Colors.CURRENT_ACCENT, text, height)
+    cached = _WORDMARK_CACHE.get(key)
+    if cached is not None:
+        return cached
+    svg, vb_w, vb_h = build_wordmark_svg(text=text, theme_id=tid)
+    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+    dpr = 2
+    width = max(1, int(round(height * (vb_w / vb_h))))
+    pm = QPixmap(width * dpr, height * dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(p, QRectF(0, 0, width * dpr, height * dpr))
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    _WORDMARK_CACHE[key] = pm
+    return pm
+
+
 def save_themed_ico(dest_path) -> bool:
     """Writes a standard multi-resolution Windows .ico (32-bit BMP DIBs 16..64 + 256 PNG)."""
     from pathlib import Path

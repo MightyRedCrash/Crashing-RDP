@@ -296,6 +296,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 
 <h3>Novedades recientes ({APP_VERSION} · {APP_LAST_MODIFIED})</h3>
 <ul>
+  <li><b>Logo tipográfico personalizado en barra superior:</b> nuevo wordmark vectorial SVG HiDPI 2× con geometría chamfered/rounded (<code>build_wordmark_svg</code> / <code>build_wordmark_pixmap</code>) que se adapta automáticamente a todos los temas y colores de énfasis, junto a un badge compacto de versión.</li>
   <li><b>Panel de Estado → Expandir abre el Monitor completo:</b> al expandir un servidor fijado (o <b>PC local</b>), navega directo al <b>Monitor</b> de ese equipo con sus gráficas y tabla de <b>procesos en ejecución</b> en vivo.</li>
   <li><b>Selector libre de puerto en conexiones VNC/RDP:</b> campo numérico <b>Puerto</b> (<code>1–65535</code>) en el diálogo de conexión para usar cualquier puerto no estándar en VNC o RDP (con auto-ajuste <code>3389 ↔ 5900</code> sin pisar puertos personalizados).</li>
   <li><b>Enviar mensaje a usuarios RDP:</b> nuevo botón único en la barra superior de cada pestaña RDP para enviar mensajes emergentes con título personalizado a uno o todos los usuarios conectados (desplegable clickeable de sesiones activas, opción manual y acceso directo <i>Abrir en servidor (TaskMgr)</i>). Prioriza <b>WMI PktPrivacy</b> para cargar rápido sin esperar timeouts de WTS, con respaldo WTS+IPC$, WinRM y <code>msg.exe</code>.</li>
