@@ -359,6 +359,7 @@ class MainWindow(QMainWindow):
         self.status_board_view.connect_requested.connect(self._connect_rdp)
         self.status_board_view.ping_requested.connect(self._open_ping_for)
         self.status_board_view.ports_requested.connect(self._open_ports_for)
+        self.status_board_view.monitor_requested.connect(self._open_monitor_for)
         self.status_board_view.pins_changed.connect(self.dashboard_view.refresh)
         self.status_board_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
         self.monitor_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
@@ -1314,6 +1315,10 @@ class MainWindow(QMainWindow):
         self.ports_view.target_server(conn, auto_start=True)
 
     def _open_monitor_for(self, server_id: str) -> None:
+        if server_id == "__local_pc__":
+            self._navigate("monitor")
+            self.monitor_view.monitor_localhost()
+            return
         conn = self.store.get(server_id)
         if not conn:
             return

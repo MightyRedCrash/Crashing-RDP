@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
 )
 
@@ -59,14 +60,28 @@ class ServerDialog(QDialog):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.cb_protocol = QComboBox()
-        self.cb_protocol.addItem("RDP (Escritorio Remoto · puerto 3389)", "rdp")
-        self.cb_protocol.addItem("VNC (RFB · puerto 5900)", "vnc")
+        self.cb_protocol.addItem("RDP (Escritorio Remoto)", "rdp")
+        self.cb_protocol.addItem("VNC (RFB)", "vnc")
         self.cb_protocol.currentIndexChanged.connect(self._on_protocol_changed)
         form.addRow("Protocolo:", self.cb_protocol)
 
+        addr_row = QHBoxLayout()
+        addr_row.setSpacing(6)
         self.ed_host = QLineEdit()
-        self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50 (o IP:puerto)")
-        form.addRow("Equipo / Dirección:", self.ed_host)
+        self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50")
+        lbl_port = QLabel("Puerto:")
+        lbl_port.setStyleSheet(f"color: {Colors.TEXT_SECONDARY}; font-size: 12px;")
+        self.sp_port = QSpinBox()
+        self.sp_port.setRange(1, 65535)
+        self.sp_port.setValue(3389)
+        self.sp_port.setFixedWidth(92)
+        self.sp_port.setToolTip(
+            "Puerto de conexión (por defecto 3389 para RDP, 5900 para VNC; editable libremente)"
+        )
+        addr_row.addWidget(self.ed_host, 1)
+        addr_row.addWidget(lbl_port)
+        addr_row.addWidget(self.sp_port)
+        form.addRow("Equipo / Dirección:", addr_row)
 
         self.ed_user = QLineEdit()
         self.ed_user.setPlaceholderText("Ej: usuario, DOMINIO\\usuario o usuario@dominio")
@@ -178,13 +193,17 @@ class ServerDialog(QDialog):
     def _on_protocol_changed(self) -> None:
         is_vnc = str(self.cb_protocol.currentData() or "rdp") == "vnc"
         if is_vnc:
-            self.ed_host.setPlaceholderText("Ej: 192.168.1.50 o 192.168.1.50:5901 (por defecto 5900)")
+            if self.sp_port.value() == 3389:
+                self.sp_port.setValue(5900)
+            self.ed_host.setPlaceholderText("Ej: 192.168.1.50 (cambiá el puerto libremente a la derecha)")
             self.ed_user.setPlaceholderText("Opcional (VNC clásico solo requiere clave)")
             self.ed_pass.setPlaceholderText("Clave VNC (dejá vacío si no tiene clave)")
             self.chk_drives.setEnabled(False)
             self.chk_drives.setToolTip("Disponible solo para sesiones RDP")
         else:
-            self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50 (o IP:puerto)")
+            if self.sp_port.value() == 5900:
+                self.sp_port.setValue(3389)
+            self.ed_host.setPlaceholderText("Ej: servidor.empresa.com o 192.168.1.50")
             self.ed_user.setPlaceholderText("Ej: usuario, DOMINIO\\usuario o usuario@dominio")
             self.ed_pass.setPlaceholderText("Dejá vacío si preferís que Windows te la pida")
             self.chk_drives.setEnabled(True)
@@ -207,8 +226,8 @@ class ServerDialog(QDialog):
         if proto_idx >= 0:
             self.cb_protocol.setCurrentIndex(proto_idx)
         default_port = 5900 if conn.is_vnc else 3389
-        addr = f"{conn.host}:{conn.port}" if conn.port and conn.port != default_port else conn.host
-        self.ed_host.setText(addr)
+        self.ed_host.setText(conn.host)
+        self.sp_port.setValue(int(conn.port or default_port))
         # Preserve legacy split domain\username as single Windows-style user field
         self.ed_user.setText(conn.full_username)
         self.ed_pass.setText(conn.password)
@@ -245,8 +264,8 @@ class ServerDialog(QDialog):
 
     def build_connection(self) -> ServerConnection:
         protocol = str(self.cb_protocol.currentData() or "rdp")
-        default_port = 5900 if protocol == "vnc" else 3389
-        host, port = self._parse_host_port(self.ed_host.text(), default_port)
+        selected_port = int(self.sp_port.value())
+        host, port = self._parse_host_port(self.ed_host.text(), selected_port)
         name = self.ed_name.text().strip() or host
         base = self._existing if self._existing else ServerConnection()
         return ServerConnection(

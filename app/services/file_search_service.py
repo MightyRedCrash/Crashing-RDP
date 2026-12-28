@@ -144,9 +144,8 @@ def _discover_remote_drives_wmi(conn: ServerConnection, scope: str) -> list[tupl
         _wmi_credential_variants,
     )
 
-    drives: list[tuple[str, str]] = []
-    pythoncom.CoInitialize()
-    try:
+    def _query() -> list[tuple[str, str]]:
+        found: list[tuple[str, str]] = []
         locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
         svc = None
         for user, pwd, authority in _wmi_credential_variants(conn):
@@ -180,7 +179,13 @@ def _discover_remote_drives_wmi(conn: ServerConnection, scope: str) -> list[tupl
                 continue
             if len(scope) == 2 and scope[1] == ":" and dev[0] != scope[0].upper():
                 continue
-            drives.append((dev[0], kind))
+            found.append((dev[0], kind))
+        return found
+
+    drives: list[tuple[str, str]] = []
+    pythoncom.CoInitialize()
+    try:
+        drives = _query()
     except Exception:
         return []
     finally:

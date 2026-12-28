@@ -6,7 +6,7 @@ from collections import deque
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QMouseEvent, QPainter, QPen, QShortcut
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -30,7 +29,7 @@ from app.core.storage import ConnectionStore
 from app.core.thread_utils import retire_worker
 from app.services.monitor_service import BatchMonitorWorker
 from app.ui.theme import Colors, svg_icon, svg_pixmap
-from app.ui.widgets.charts import DonutGaugeWidget, MiniSparklineWidget, SparklineWidget
+from app.ui.widgets.charts import MiniSparklineWidget
 from app.ui.widgets.timer_control import RefreshTimerControl
 
 
@@ -74,16 +73,21 @@ class _MetricMiniBar(QWidget):
         self.bar.setValue(0)
         self.bar.setTextVisible(False)
         self._last_pct = 0.0
+        self._applied_color: Optional[str] = None
         self._apply_bar_style(self._base_color)
         lay.addWidget(self.bar)
 
     def refresh_theme(self, base_color: str) -> None:
         self._base_color = base_color
+        self._applied_color = None
         self._lbl_title.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY}; font-weight: 500;")
         self.lbl_val.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_PRIMARY};")
         self._apply_bar_style(_bar_color(self._last_pct, self._base_color))
 
     def _apply_bar_style(self, color: str) -> None:
+        if color == self._applied_color:
+            return
+        self._applied_color = color
         self.bar.setStyleSheet(
             f"QProgressBar {{ background-color: {Colors.BG_PLOT}; border: none; border-radius: 3px; "
             f"min-height: 5px; max-height: 5px; }}"
@@ -105,10 +109,16 @@ class ResponsiveFlowLayout(QLayout):
         super().__init__(parent)
         self._items: list[QLayoutItem] = []
         self._spacing = spacing
+        self._hfw_cache: dict[int, int] = {}
         self.setContentsMargins(0, 2, 2, 10)
+
+    def invalidate(self) -> None:
+        self._hfw_cache.clear()
+        super().invalidate()
 
     def addItem(self, item: QLayoutItem) -> None:
         self._items.append(item)
+        self._hfw_cache.clear()
 
     def count(self) -> int:
         return len(self._items)
@@ -120,6 +130,7 @@ class ResponsiveFlowLayout(QLayout):
 
     def takeAt(self, index: int) -> Optional[QLayoutItem]:
         if 0 <= index < len(self._items):
+            self._hfw_cache.clear()
             return self._items.pop(index)
         return None
 
@@ -138,6 +149,7 @@ class ResponsiveFlowLayout(QLayout):
             return False
         item = self._items.pop(from_idx)
         self._items.insert(to_idx, item)
+        self._hfw_cache.clear()
         return True
 
     def widget_order(self) -> list[QWidget]:
@@ -150,7 +162,15 @@ class ResponsiveFlowLayout(QLayout):
         return True
 
     def heightForWidth(self, width: int) -> int:
-        return self._do_layout(QRect(0, 0, max(260, width), 0), test_only=True)
+        w = max(260, int(width))
+        cached = self._hfw_cache.get(w)
+        if cached is not None:
+            return cached
+        val = self._do_layout(QRect(0, 0, w, 0), test_only=True)
+        if len(self._hfw_cache) >= 64:
+            self._hfw_cache.clear()
+        self._hfw_cache[w] = val
+        return val
 
     def setGeometry(self, rect: QRect) -> None:
         super().setGeometry(rect)
@@ -394,7 +414,7 @@ class _CompactStatusTile(QFrame):
         btn_exp.setObjectName("IconBtn")
         btn_exp.setFixedSize(24, 24)
         btn_exp.setIcon(svg_icon("maximize", Colors.CYAN, 13))
-        btn_exp.setToolTip("Agrandar vista detallada")
+        btn_exp.setToolTip("Abrir en Monitor (gráficas y procesos en vivo)")
         btn_exp.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_exp.clicked.connect(lambda: self.expand_requested.emit(self.conn.id))
         self._btn_exp = btn_exp
@@ -619,6 +639,12 @@ class _CompactStatusTile(QFrame):
             return
         super().mouseDoubleClickEvent(event)
 
+    def _set_dot_color(self, color: str) -> None:
+        if getattr(self, "_applied_dot_color", None) == color:
+            return
+        self._applied_dot_color = color
+        self.lbl_dot.setStyleSheet(f"color: {color}; font-size: 11px;")
+
     def refresh_theme(self) -> None:
         """Refreshes tile fonts, icons, bars, and sparkline colors in-place without recreating tiles."""
         if self._last_metrics is not None and self._last_metrics.error:
@@ -627,7 +653,8 @@ class _CompactStatusTile(QFrame):
             dot_col = Colors.SUCCESS
         else:
             dot_col = Colors.WARNING
-        self.lbl_dot.setStyleSheet(f"color: {dot_col}; font-size: 11px;")
+        self._applied_dot_color = None
+        self._set_dot_color(dot_col)
         self.lbl_name.setStyleSheet(f"font-size: 13.5px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
         self._btn_exp.setIcon(svg_icon("maximize", Colors.CYAN, 13))
         self._btn_unpin.setIcon(svg_icon("close", Colors.TEXT_MUTED, 12))
@@ -658,7 +685,7 @@ class _CompactStatusTile(QFrame):
     ) -> None:
         self._last_metrics = m
         if m.error:
-            self.lbl_dot.setStyleSheet(f"color: {Colors.DANGER}; font-size: 11px;")
+            self._set_dot_color(Colors.DANGER)
             self.lbl_meta.setText(f"{self.conn.display_address} · Sin métricas")
             self.clock_badge.setVisible(False)
             self.bar_cpu.setVisible(False)
@@ -678,7 +705,7 @@ class _CompactStatusTile(QFrame):
         self.bar_disk.setVisible(True)
         self.net_row_widget.setVisible(True)
 
-        self.lbl_dot.setStyleSheet(f"color: {Colors.SUCCESS}; font-size: 11px;")
+        self._set_dot_color(Colors.SUCCESS)
         self.lbl_meta.setText(f"{m.hostname or self.conn.host} · Up {m.uptime_str}")
         srv_clock = m.server_time or m.timestamp
         self.lbl_clock.setText(srv_clock)
@@ -787,301 +814,13 @@ class _PinServersDialog(QDialog):
         return ids, local_on
 
 
-class _ExpandedServerDetail(QWidget):
-    """Full-size enlarged view for inspecting a pinned server's CPU, RAM, Disks & trends."""
-
-    back_requested = Signal()
-    connect_requested = Signal(str)
-    ping_requested = Signal(str)
-    ports_requested = Signal(str)
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self._conn: Optional[ServerConnection] = None
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
-
-        # Compact header bar
-        hdr = QHBoxLayout()
-        hdr.setSpacing(8)
-
-        btn_back = QPushButton(" Volver")
-        btn_back.setIcon(svg_icon("chevron_left", Colors.TEXT_PRIMARY, 14))
-        btn_back.setFixedHeight(28)
-        btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_back.clicked.connect(self.back_requested.emit)
-        hdr.addWidget(btn_back)
-
-        self.lbl_title = QLabel("Servidor")
-        self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
-        hdr.addWidget(self.lbl_title)
-
-        self.lbl_meta = QLabel("")
-        self.lbl_meta.setObjectName("Mono")
-        self.lbl_meta.setStyleSheet(f"font-size: 11.5px; color: {Colors.TEXT_SECONDARY};")
-        hdr.addWidget(self.lbl_meta, 1)
-
-        self.btn_rdp = QPushButton(" Conectar")
-        self.btn_rdp.setObjectName("PrimaryBtn")
-        self.btn_rdp.setIcon(svg_icon("play", "#FFFFFF", 12))
-        self.btn_rdp.setFixedHeight(28)
-        self.btn_rdp.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_rdp.clicked.connect(lambda: self._emit_if_remote(self.connect_requested))
-        hdr.addWidget(self.btn_rdp)
-
-        self.btn_ping = QPushButton()
-        self.btn_ping.setObjectName("IconBtn")
-        self.btn_ping.setFixedSize(28, 28)
-        self.btn_ping.setIcon(svg_icon("activity", Colors.CYAN, 15))
-        self.btn_ping.setToolTip("Prueba de Ping")
-        self.btn_ping.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_ping.clicked.connect(lambda: self._emit_if_remote(self.ping_requested))
-        hdr.addWidget(self.btn_ping)
-
-        self.btn_ports = QPushButton()
-        self.btn_ports.setObjectName("IconBtn")
-        self.btn_ports.setFixedSize(28, 28)
-        self.btn_ports.setIcon(svg_icon("shield", Colors.SUCCESS, 15))
-        self.btn_ports.setToolTip("Escáner de Puertos")
-        self.btn_ports.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_ports.clicked.connect(lambda: self._emit_if_remote(self.ports_requested))
-        hdr.addWidget(self.btn_ports)
-
-        root.addLayout(hdr)
-
-        # Error box
-        self.err_box = QFrame()
-        self.err_box.setVisible(False)
-        self.err_box.setStyleSheet(
-            "QFrame { background-color: rgba(239, 68, 68, 0.12); "
-            "border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; }"
-        )
-        el = QVBoxLayout(self.err_box)
-        el.setContentsMargins(12, 8, 12, 8)
-        self.lbl_err = QLabel("")
-        self.lbl_err.setWordWrap(True)
-        self.lbl_err.setStyleSheet("color: #FCA5A5; font-size: 12px;")
-        el.addWidget(self.lbl_err)
-        root.addWidget(self.err_box)
-
-        # Scrollable detailed content
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        body = QWidget()
-        body.setStyleSheet("background: transparent;")
-        bl = QVBoxLayout(body)
-        bl.setContentsMargins(0, 0, 4, 6)
-        bl.setSpacing(12)
-
-        # 3 Donut gauges
-        gauges = QHBoxLayout()
-        gauges.setSpacing(12)
-
-        self.gauge_cpu = DonutGaugeWidget("CPU", Colors.ACCENT)
-        self.lbl_cpu = QLabel("")
-        self.lbl_cpu.setWordWrap(True)
-        self.lbl_cpu.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_cpu.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY};")
-        gauges.addWidget(self._wrap_card("PROCESADOR", self.gauge_cpu, self.lbl_cpu), 1)
-
-        self.gauge_ram = DonutGaugeWidget("RAM", Colors.CYAN)
-        self.lbl_ram = QLabel("")
-        self.lbl_ram.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_ram.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY};")
-        gauges.addWidget(self._wrap_card("MEMORIA RAM", self.gauge_ram, self.lbl_ram), 1)
-
-        self.gauge_disk = DonutGaugeWidget("DISCOS", Colors.SUCCESS)
-        self.lbl_disk = QLabel("")
-        self.lbl_disk.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_disk.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY};")
-        gauges.addWidget(self._wrap_card("ALMACENAMIENTO", self.gauge_disk, self.lbl_disk), 1)
-        bl.addLayout(gauges)
-
-        # Sparklines (CPU & RAM)
-        charts = QHBoxLayout()
-        charts.setSpacing(12)
-        self.spark_cpu = SparklineWidget(max_points=45, line_color=Colors.ACCENT, unit="%", fixed_max=100.0)
-        self.spark_ram = SparklineWidget(max_points=45, line_color=Colors.CYAN, unit="%", fixed_max=100.0)
-        charts.addWidget(self._wrap_card("HISTORIAL CPU (%)", self.spark_cpu), 1)
-        charts.addWidget(self._wrap_card("HISTORIAL RAM (%)", self.spark_ram), 1)
-        bl.addLayout(charts)
-
-        # Network RX / TX sparklines
-        net_charts = QHBoxLayout()
-        net_charts.setSpacing(12)
-        self.spark_rx = SparklineWidget(max_points=45, line_color=Colors.CYAN, unit="KB/s", fixed_max=None)
-        self.lbl_rx_rate = QLabel("↓ 0.0 KB/s")
-        self.lbl_rx_rate.setObjectName("Mono")
-        self.lbl_rx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.CYAN};")
-
-        self.spark_tx = SparklineWidget(max_points=45, line_color=Colors.TX_COLOR, unit="KB/s", fixed_max=None)
-        self.lbl_tx_rate = QLabel("↑ 0.0 KB/s")
-        self.lbl_tx_rate.setObjectName("Mono")
-        self.lbl_tx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.TX_COLOR};")
-
-        net_charts.addWidget(self._wrap_card("RED ENTRANTE (↓ RX)", self.spark_rx, self.lbl_rx_rate), 1)
-        net_charts.addWidget(self._wrap_card("RED SALIENTE (↑ TX)", self.spark_tx, self.lbl_tx_rate), 1)
-        bl.addLayout(net_charts)
-
-        # Disks list
-        disks_card = QFrame()
-        disks_card.setObjectName("MetricCard")
-        dl = QVBoxLayout(disks_card)
-        dl.setContentsMargins(14, 12, 14, 12)
-        dl.setSpacing(8)
-        d_hdr = QLabel("UNIDADES DE DISCO")
-        d_hdr.setObjectName("SectionLabel")
-        dl.addWidget(d_hdr)
-        self.disks_layout = QVBoxLayout()
-        self.disks_layout.setSpacing(8)
-        dl.addLayout(self.disks_layout)
-        bl.addWidget(disks_card)
-
-        bl.addStretch(1)
-        scroll.setWidget(body)
-        root.addWidget(scroll, 1)
-
-    @staticmethod
-    def _wrap_card(title: str, main_w: QWidget, footer_w: Optional[QWidget] = None) -> QFrame:
-        f = QFrame()
-        f.setObjectName("MetricCard")
-        lay = QVBoxLayout(f)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(4)
-        lbl = QLabel(title)
-        lbl.setObjectName("SectionLabel")
-        lay.addWidget(lbl)
-        lay.addWidget(main_w)
-        if footer_w is not None:
-            lay.addWidget(footer_w)
-        return f
-
-    def _emit_if_remote(self, sig) -> None:
-        if self._conn and self._conn.id != _LOCAL_PIN_ID:
-            sig.emit(self._conn.id)
-
-    def bind(
-        self,
-        conn: ServerConnection,
-        latest: Optional[SystemMetrics],
-        cpu_hist: list[float],
-        ram_hist: list[float],
-        rx_hist: list[float],
-        tx_hist: list[float],
-    ) -> None:
-        self._conn = conn
-        is_remote = conn.id != _LOCAL_PIN_ID
-        self.btn_rdp.setVisible(is_remote)
-        self.btn_ping.setVisible(is_remote)
-        self.btn_ports.setVisible(is_remote)
-
-        self.lbl_title.setText(conn.name or conn.host)
-        self.lbl_meta.setText(conn.display_address)
-        self.spark_cpu.clear()
-        self.spark_ram.clear()
-        self.spark_rx.clear()
-        self.spark_tx.clear()
-        for v in cpu_hist:
-            self.spark_cpu.add_point(v)
-        for v in ram_hist:
-            self.spark_ram.add_point(v)
-        for v in rx_hist:
-            self.spark_rx.add_point(v)
-        for v in tx_hist:
-            self.spark_tx.add_point(v)
-        if latest:
-            self.update_metrics(latest, push_history=False)
-        else:
-            self.err_box.setVisible(False)
-
-    def update_metrics(self, m: SystemMetrics, push_history: bool = True) -> None:
-        if m.error:
-            self.err_box.setVisible(True)
-            self.lbl_err.setText(m.error)
-            return
-
-        self.err_box.setVisible(False)
-        srv_clock = f" · Hora srv: {m.server_time}" if m.server_time else ""
-        self.lbl_meta.setText(f"{m.hostname} · {m.os_name}{srv_clock} · Up {m.uptime_str} · {m.source}")
-
-        cores = f"{m.cpu_cores}C / {m.cpu_logical}T" if m.cpu_logical else ""
-        self.gauge_cpu.set_value(m.cpu_percent, cores)
-        self.lbl_cpu.setText(m.cpu_name)
-
-        self.gauge_ram.set_value(m.ram_percent, f"{m.ram_used_gb:.1f} / {m.ram_total_gb:.1f} GB")
-        self.lbl_ram.setText(f"Libre: {m.ram_free_gb:.2f} GB")
-
-        tot_gb = sum(d.total_gb for d in m.disks)
-        used_gb = sum(d.used_gb for d in m.disks)
-        free_gb = sum(d.free_gb for d in m.disks)
-        agg_pct = (used_gb / tot_gb) * 100.0 if tot_gb > 0 else 0.0
-        self.gauge_disk.set_value(agg_pct, f"{used_gb:.0f} / {tot_gb:.0f} GB")
-        self.lbl_disk.setText(f"{len(m.disks)} unidad(es) · {free_gb:.1f} GB libres")
-
-        self.lbl_rx_rate.setText(f"↓ Entrante actual: {format_net_rate(m.net_rx_kbps)}")
-        self.lbl_tx_rate.setText(f"↑ Saliente actual: {format_net_rate(m.net_tx_kbps)}")
-
-        if push_history:
-            self.spark_cpu.add_point(m.cpu_percent)
-            self.spark_ram.add_point(m.ram_percent)
-            self.spark_rx.add_point(m.net_rx_kbps)
-            self.spark_tx.add_point(m.net_tx_kbps)
-
-        self._render_disks(m.disks)
-
-    def _render_disks(self, disks: list[DiskMetric]) -> None:
-        while self.disks_layout.count() > 0:
-            item = self.disks_layout.takeAt(0)
-            w = item.widget()
-            if w:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
-
-        for d in disks:
-            row = QFrame()
-            row.setStyleSheet(
-                f"QFrame {{ background-color: {Colors.BG_ELEVATED}; border: 1px solid {Colors.BORDER}; "
-                f"border-radius: 8px; }}"
-            )
-            rl = QVBoxLayout(row)
-            rl.setContentsMargins(12, 8, 12, 8)
-            rl.setSpacing(5)
-
-            top = QHBoxLayout()
-            n_lbl = QLabel(f"Disco {d.device} ({d.label})")
-            n_lbl.setStyleSheet("font-weight: 600; font-size: 12.5px; border: none;")
-            s_lbl = QLabel(
-                f"{d.used_gb:.1f} / {d.total_gb:.1f} GB · Libre: {d.free_gb:.1f} GB ({d.percent:.1f}%)"
-            )
-            s_lbl.setObjectName("Mono")
-            s_lbl.setStyleSheet(f"font-size: 11px; color: {Colors.TEXT_SECONDARY}; border: none;")
-            top.addWidget(n_lbl)
-            top.addStretch(1)
-            top.addWidget(s_lbl)
-            rl.addLayout(top)
-
-            bar = QProgressBar()
-            bar.setRange(0, 100)
-            bar.setValue(int(round(d.percent)))
-            bar.setTextVisible(False)
-            col = _bar_color(d.percent, Colors.SUCCESS)
-            bar.setStyleSheet(
-                f"QProgressBar {{ background-color: {Colors.BG_PLOT}; border-radius: 4px; min-height: 7px; max-height: 7px; }}"
-                f"QProgressBar::chunk {{ background-color: {col}; border-radius: 4px; }}"
-            )
-            rl.addWidget(bar)
-            self.disks_layout.addWidget(row)
-
-
 class StatusBoardView(QWidget):
     """Main-menu Status Wallboard with user-pinned compact tiles + click-to-enlarge view."""
 
     connect_requested = Signal(str)
     ping_requested = Signal(str)
     ports_requested = Signal(str)
+    monitor_requested = Signal(str)
     pins_changed = Signal()
     refresh_interval_changed = Signal(int)
 
@@ -1098,11 +837,8 @@ class StatusBoardView(QWidget):
         self._local_pinned = bool(settings.local_pinned) if settings else False
         self._tiles: dict[str, _CompactStatusTile] = {}
         self._latest_metrics: dict[str, SystemMetrics] = {}
-        self._cpu_history: dict[str, deque[float]] = {}
-        self._ram_history: dict[str, deque[float]] = {}
         self._rx_history: dict[str, deque[float]] = {}
         self._tx_history: dict[str, deque[float]] = {}
-        self._expanded_id: Optional[str] = None
         self._worker: Optional[BatchMonitorWorker] = None
         self._last_swap_ts: float = 0.0
         self._reflowing: bool = False
@@ -1112,14 +848,7 @@ class StatusBoardView(QWidget):
         root.setContentsMargins(16, 12, 16, 10)
         root.setSpacing(10)
 
-        self.stack = QStackedWidget()
-        root.addWidget(self.stack, 1)
-
-        # --- Page 0: Compact Tiles Grid ---
-        grid_page = QWidget()
-        gpl = QVBoxLayout(grid_page)
-        gpl.setContentsMargins(0, 0, 0, 0)
-        gpl.setSpacing(10)
+        gpl = root
 
         hdr = QHBoxLayout()
         hdr.setSpacing(8)
@@ -1182,17 +911,6 @@ class StatusBoardView(QWidget):
         self.scroll.setWidget(self.grid_host)
         gpl.addWidget(self.scroll, 1)
 
-        self.stack.addWidget(grid_page)  # 0
-
-        # --- Page 1: Enlarged Server Inspector ---
-        self.detail_view = _ExpandedServerDetail(self)
-        self.detail_view.back_requested.connect(self.collapse_detail)
-        self.detail_view.connect_requested.connect(self.connect_requested.emit)
-        self.detail_view.ping_requested.connect(self.ping_requested.emit)
-        self.detail_view.ports_requested.connect(self.ports_requested.emit)
-        self.stack.addWidget(self.detail_view)  # 1
-
-        QShortcut(QKeySequence("Escape"), self, activated=self.collapse_detail)
 
         # Auto-refresh timer (default 2s, dynamically configurable 1s / 2s / 5s)
         self._poll_timer = QTimer(self)
@@ -1227,15 +945,6 @@ class StatusBoardView(QWidget):
         self.btn_pin.setIcon(svg_icon("pin", Colors.ON_ACCENT, 13))
         self.btn_refresh.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 15))
         self.timer_ctrl.refresh_theme()
-        self.detail_view.gauge_cpu.set_accent_color(Colors.ACCENT)
-        self.detail_view.gauge_ram.set_accent_color(Colors.CYAN)
-        self.detail_view.gauge_disk.set_accent_color(Colors.SUCCESS)
-        self.detail_view.spark_cpu.set_color(Colors.ACCENT)
-        self.detail_view.spark_ram.set_color(Colors.CYAN)
-        self.detail_view.spark_rx.set_color(Colors.CYAN)
-        self.detail_view.spark_tx.set_color(Colors.TX_COLOR)
-        self.detail_view.lbl_rx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.CYAN};")
-        self.detail_view.lbl_tx_rate.setStyleSheet(f"font-size: 11.5px; color: {Colors.TX_COLOR};")
         if self._tiles:
             for tile in self._tiles.values():
                 tile.refresh_theme()
@@ -1287,8 +996,6 @@ class StatusBoardView(QWidget):
 
         if not pinned:
             self._render_empty_state()
-            if self._expanded_id:
-                self.collapse_detail()
             return
 
         for conn in pinned:
@@ -1316,9 +1023,6 @@ class StatusBoardView(QWidget):
             self._tiles[conn.id] = tile
 
         self._reflow_tiles()
-
-        if self._expanded_id and self._expanded_id not in {c.id for c in pinned}:
-            self.collapse_detail()
 
     def _max_tile_width(self) -> int:
         return max(340, self.scroll.viewport().width() - 12)
@@ -1537,20 +1241,11 @@ class StatusBoardView(QWidget):
         conn = next((c for c in self._pinned_servers() if c.id == server_id), None)
         if not conn:
             return
-        self._expanded_id = server_id
-        self.detail_view.bind(
-            conn,
-            self._latest_metrics.get(server_id),
-            list(self._cpu_history.get(server_id, ())),
-            list(self._ram_history.get(server_id, ())),
-            list(self._rx_history.get(server_id, ())),
-            list(self._tx_history.get(server_id, ())),
-        )
-        self.stack.setCurrentWidget(self.detail_view)
+        self.stop_polling()
+        self.monitor_requested.emit(server_id)
 
     def collapse_detail(self) -> None:
-        self._expanded_id = None
-        self.stack.setCurrentIndex(0)
+        pass
 
     def poll_now(self) -> None:
         if self._worker and self._worker.isRunning():
@@ -1567,8 +1262,6 @@ class StatusBoardView(QWidget):
     def _on_metrics(self, server_id: str, m: SystemMetrics) -> None:
         self._latest_metrics[server_id] = m
         if not m.error:
-            self._cpu_history.setdefault(server_id, deque(maxlen=45)).append(m.cpu_percent)
-            self._ram_history.setdefault(server_id, deque(maxlen=45)).append(m.ram_percent)
             self._rx_history.setdefault(server_id, deque(maxlen=45)).append(m.net_rx_kbps)
             self._tx_history.setdefault(server_id, deque(maxlen=45)).append(m.net_tx_kbps)
 
@@ -1579,8 +1272,6 @@ class StatusBoardView(QWidget):
                 list(self._rx_history.get(server_id, ())),
                 list(self._tx_history.get(server_id, ())),
             )
-        if self._expanded_id == server_id:
-            self.detail_view.update_metrics(m, push_history=not m.error)
 
     def _sync_timer(self) -> None:
         if self.isVisible() and self.timer_ctrl.is_auto_enabled() and self._pinned_servers():

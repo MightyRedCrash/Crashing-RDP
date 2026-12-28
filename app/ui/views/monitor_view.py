@@ -274,6 +274,8 @@ class MonitorView(QWidget):
         dl.addWidget(self._section_lbl("UNIDADES DE ALMACENAMIENTO / MEMORIA EN DISCO"))
         self.disks_list_layout = QVBoxLayout()
         self.disks_list_layout.setSpacing(10)
+        self._disk_rows: dict[str, tuple[QLabel, QLabel, QProgressBar, str]] = {}
+        self._disk_sig: tuple[str, ...] = ()
         placeholder = QLabel("Iniciá el monitoreo para visualizar las unidades lógicas (C:, D:, etc.).")
         placeholder.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
         self.disks_list_layout.addWidget(placeholder)
@@ -572,6 +574,8 @@ class MonitorView(QWidget):
             self._apply_process_filter()
 
     def refresh_theme(self) -> None:
+        self._disk_sig = ()
+        self._disk_rows.clear()
         self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {Colors.TEXT_PRIMARY};")
         err_fg = Colors.DANGER if Colors.IS_LIGHT else "#FCA5A5"
         self.lbl_error.setStyleSheet(f"color: {err_fg}; font-size: 12.5px;")
@@ -662,17 +666,49 @@ class MonitorView(QWidget):
         self._refresh_processes(force=False)
 
     def _render_disks(self, disks: list[DiskMetric]) -> None:
+        if not disks:
+            if self._disk_sig != ("__empty__",):
+                self._disk_sig = ("__empty__",)
+                self._disk_rows.clear()
+                while self.disks_list_layout.count() > 0:
+                    item = self.disks_list_layout.takeAt(0)
+                    w = item.widget()
+                    if w:
+                        w.deleteLater()
+                lbl = QLabel("No se detectaron discos fijos.")
+                lbl.setStyleSheet(f"color: {Colors.TEXT_MUTED}; font-size: 12px;")
+                self.disks_list_layout.addWidget(lbl)
+            return
+
+        sig = tuple(d.device for d in disks)
+        if sig == self._disk_sig and len(self._disk_rows) == len(disks):
+            for d in disks:
+                row_data = self._disk_rows.get(d.device)
+                if row_data is None:
+                    continue
+                name_lbl, stat_lbl, bar, prev_color = row_data
+                name_lbl.setText(f"Disco {d.device}  ({d.label})")
+                stat_lbl.setText(
+                    f"{d.used_gb:.1f} GB usados / {d.total_gb:.1f} GB totales  ·  "
+                    f"Libre: {d.free_gb:.1f} GB ({d.percent:.1f}%)"
+                )
+                bar.setValue(int(round(d.percent)))
+                color = Colors.DANGER if d.percent >= 90 else (Colors.WARNING if d.percent >= 75 else Colors.SUCCESS)
+                if color != prev_color:
+                    bar.setStyleSheet(
+                        f"QProgressBar {{ background-color: {Colors.BG_PLOT}; border-radius: 4px; min-height: 8px; max-height: 8px; }}"
+                        f"QProgressBar::chunk {{ background-color: {color}; border-radius: 4px; }}"
+                    )
+                    self._disk_rows[d.device] = (name_lbl, stat_lbl, bar, color)
+            return
+
         while self.disks_list_layout.count() > 0:
             item = self.disks_list_layout.takeAt(0)
             w = item.widget()
             if w:
                 w.deleteLater()
-
-        if not disks:
-            lbl = QLabel("No se detectaron discos fijos.")
-            lbl.setStyleSheet(f"color: {Colors.TEXT_MUTED}; font-size: 12px;")
-            self.disks_list_layout.addWidget(lbl)
-            return
+        self._disk_rows.clear()
+        self._disk_sig = sig
 
         for d in disks:
             row_box = QFrame()
@@ -709,3 +745,4 @@ class MonitorView(QWidget):
             )
             rl.addWidget(bar)
             self.disks_list_layout.addWidget(row_box)
+            self._disk_rows[d.device] = (name_lbl, stat_lbl, bar, color)

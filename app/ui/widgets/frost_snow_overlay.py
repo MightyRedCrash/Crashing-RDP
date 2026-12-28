@@ -165,6 +165,8 @@ class FrostSnowOverlay(QWidget):
             self.update()
         else:
             self._timer.stop()
+            self._border_cache = None
+            self._border_cache_key = (0, 0, 1.0)
             self.hide()
 
     def _draw_frost_fern(
@@ -372,6 +374,9 @@ class FrostSnowOverlay(QWidget):
     def _step(self) -> None:
         if not self._active or not self._snow_enabled or not self.isVisible():
             self._timer.stop()
+            return
+        parent = self.parentWidget()
+        if parent is not None and parent.isMinimized():
             return
         band_h = max(60, self._snow_band_height(self.height()))
         self._phase += 0.042

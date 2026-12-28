@@ -594,10 +594,16 @@ _SVG_PATHS: dict[str, str] = {
 }
 
 _ICON_CACHE: dict[tuple[str, str, int], QIcon] = {}
+_PIXMAP_CACHE: dict[tuple[str, str, int], QPixmap] = {}
+_QSS_CACHE: dict[tuple[str, str], str] = {}
 
 
 def svg_pixmap(name: str, color: str = "", size: int = 18) -> QPixmap:
     col = color or Colors.TEXT_PRIMARY
+    key = (name, col, size)
+    cached = _PIXMAP_CACHE.get(key)
+    if cached is not None:
+        return cached
     inner = _SVG_PATHS.get(name, _SVG_PATHS["server"])
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
@@ -614,15 +620,18 @@ def svg_pixmap(name: str, color: str = "", size: int = 18) -> QPixmap:
     renderer.render(painter, QRectF(0, 0, size * dpr, size * dpr))
     painter.end()
     pm.setDevicePixelRatio(dpr)
+    _PIXMAP_CACHE[key] = pm
     return pm
 
 
 def svg_icon(name: str, color: str = "", size: int = 18) -> QIcon:
     col = color or Colors.TEXT_PRIMARY
     key = (name, col, size)
-    if key not in _ICON_CACHE:
-        _ICON_CACHE[key] = QIcon(svg_pixmap(name, col, size))
-    return _ICON_CACHE[key]
+    cached = _ICON_CACHE.get(key)
+    if cached is None:
+        cached = QIcon(svg_pixmap(name, col, size))
+        _ICON_CACHE[key] = cached
+    return cached
 
 
 def build_themed_logo_svg() -> str:
@@ -1585,11 +1594,14 @@ def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blu
     """Applies palette and QSS dynamically to the running QApplication without resetting style needlessly."""
     tid = theme_id if theme_id in THEME_PRESETS else "dark"
     aid = accent_id if accent_id in ACCENT_PRESETS else "blue"
-    if not force and getattr(app, "_crdp_last_theme_key", None) == (tid, aid):
+    prev_key = getattr(app, "_crdp_last_theme_key", None)
+    if not force and prev_key == (tid, aid):
         return
 
     configure_colors(tid, aid)
-    _ICON_CACHE.clear()
+    if prev_key != (tid, aid):
+        _ICON_CACHE.clear()
+        _PIXMAP_CACHE.clear()
     if not getattr(app, "_crdp_fusion_applied", False):
         app.setStyle("Fusion")
         app._crdp_fusion_applied = True
@@ -1608,4 +1620,8 @@ def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blu
     pal.setColor(QPalette.ColorRole.Highlight, _safe_qcolor(Colors.ACCENT, "#6366F1"))
     pal.setColor(QPalette.ColorRole.HighlightedText, _safe_qcolor(Colors.ON_ACCENT, "#FFFFFF"))
     app.setPalette(pal)
-    app.setStyleSheet(build_stylesheet())
+    qss = _QSS_CACHE.get((tid, aid))
+    if qss is None or force:
+        qss = build_stylesheet()
+        _QSS_CACHE[(tid, aid)] = qss
+    app.setStyleSheet(qss)

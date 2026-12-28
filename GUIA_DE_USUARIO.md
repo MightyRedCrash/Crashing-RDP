@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.6.3
+# Guía de Usuario — Crashing-RDP Versión 2.6.4
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (**RDP** y **VNC / RFB**), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -29,7 +29,7 @@ Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `
 - **Motor híbrido SMB + Portapapeles RDP**: copia primero de forma directa al Escritorio remoto vía **SMB** (`\\servidor\C$\Users\<usuario>\Desktop`, `Administrator\Desktop` o `C:\Crashing-RDP-Transfers`) con renombrado automático no destructivo (`doc.pdf` → `doc (1).pdf`). Si el puerto `445` está bloqueado y el portapapeles está habilitado, envía automáticamente el listado por **portapapeles RDP (`Ctrl+V`)**.
 
 ### Conexiones VNC (RFB) integradas
-- **Cómo crear una conexión VNC**: al agregar o editar un servidor (`+ Nueva` / `Ctrl+N`), elegí el protocolo **VNC** (puerto predeterminado `5900`). Las tarjetas muestran la insignia **VNC** y las pestañas se abren con el prefijo **`[VNC]`**.
+- **Cómo crear una conexión VNC**: al agregar o editar un servidor (`+ Nueva` / `Ctrl+N`), elegí el protocolo **VNC** y ajustá libremente el selector **Puerto** (`1–65535`; por defecto `5900`, también compatible con formato `IP:puerto`). Las tarjetas muestran la insignia **VNC** y las pestañas se abren con el prefijo **`[VNC]`**.
 - **Controles incluidos**: ajuste automático de pantalla (*Smart Sizing*), envío de `Ctrl+Alt+Del`, sincronización de portapapeles, captura de miniatura, bloc de notas compartido y reconexión rápida.
 - **Optimizado para VPNs lentas**: transmisión asíncrona en segundo plano con coalescencia de movimientos del mouse, *keep-alive* TCP y cierre limpio sin bloquear la interfaz ni el listado de conexiones.
 
@@ -71,6 +71,7 @@ Cada conexión se abre en una pestaña integrada mediante el contenedor nativo `
 Monitorea **CPU, RAM, Discos lógicos, Red entrante/saliente (`↓ RX / ↑ TX`)** y la **hora actual real de cada servidor** sin instalar agentes.
 
 - **Reloj por servidor**: cada tarjeta muestra una insignia con la hora actual del sistema operativo remoto (`Win32_OperatingSystem.LocalDateTime`) y corrige el cálculo de `Uptime` entre zonas horarias distintas.
+- **Expandir directo al Monitor**: al tocar el ícono de expandir (o hacer doble clic en la tarjeta de un servidor fijado o **PC local**), abre automáticamente la vista **Monitor** de ese equipo con sus gráficas en tiempo real y la tabla de **procesos en ejecución**.
 - **Redimensionar y reordenar**: arrastrá la esquina inferior derecha de un recuadro para cambiar su tamaño (al estirarlo verticalmente muestra CPU y detalle de discos) o arrastralo desde su barra superior para moverlo a cualquier posición.
 - **Memoria persistente entre sesiones**: al cerrar y volver a abrir Crashing-RDP, conserva automáticamente las dimensiones exactas y el orden en que dejaste alineados todos los servidores, junto con el tamaño, posición y estado maximizado de la ventana y el estado de la barra lateral.
 - **Botón Reacomodar**: limpia tamaños y orden manuales en un clic, acomodando todos los servidores fijados en una grilla responsiva uniforme.
@@ -154,8 +155,9 @@ Integrado directamente dentro de **HERRAMIENTAS** (debajo de **Crashing-POWER**)
 ## 11. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.6.3`
-- **Última fecha de modificación**: `22/12/2026`
+- **Versión**: `2.6.4`
+- **Última fecha de modificación**: `28/12/2026`
+- **Novedades v2.6.4**: **Panel de Estado → Expandir abre el Monitor completo** del servidor seleccionado (o **PC local**), mostrando gráficas y **procesos en ejecución** en vivo; y **Selector libre de puerto (`1–65535`) en conexiones VNC/RDP** con auto-ajuste `3389 ↔ 5900` sin pisar puertos personalizados (manteniendo soporte `IP:puerto`).
 - **Novedades v2.6.3**: **Envío de mensajes a usuarios RDP** desde un único botón directo en la barra superior de la pestaña RDP (desplegable clickeable de hasta 18 usuarios conectados, *Todos los usuarios*, entrada manual, botón *Abrir en servidor (TaskMgr)*, ocultamiento automático de `RdpHost` durante el diálogo y cascada rápida **WMI `PktPrivacy` primero** → WTS+IPC$ → WinRM → `msg.exe`) y botón **`Ctrl+Alt+Supr`** corregido con scan codes nativos formato RDCMan (`PackScanCode`, `Delete = 0x153`) y guarda de foco `IsPointInsideSessionToolbar` para que la barra superior nunca saque la sesión de **Remoto** a **Local**.
 - **Novedades v2.6.2**: **Crashing-POWER** integrado (multi-shell auto-detectado **PowerShell 5.1** `#05162E` / **PowerShell 7+** `#07101F` / **CMD** `#0C0C0C`, resaltado de sintaxis en vivo estilo PSReadLine, historial `↑`/`↓`, WinRM persistente en servidores conectados, elevación **Admin UAC** y menú **Accesos rápidos** adaptado a cada motor), **Monitor de Recursos con procesos en vivo** (`psutil` + WMI/WinRM para Server 2012–2025, filtro y orden numérico), **Ping con resolución DNS + modo Paralelo (2–3 servidores)** y refinamientos de sidebar (`Crashing-POWER` arriba de `Crashing-Alerts!` + recuadro redondeado en el ícono `!` rojo `#FF1E2D`). Además incluye todo lo de `2.6.1` (**Drag & Drop** en RDP, auto-actualizador UTF-8, VNC asíncrono, Windows Update 4 capas Server 2012–2025, grupos Chrome, bilingüe ES/EN y cliente RDP predeterminado).
 - **Política de documentación**: cada nueva mejora o funcionalidad agregada se documenta en su propio apartado dentro de la Guía de Usuario integrada (`F1`) y en este manual, actualizando versión y fecha.

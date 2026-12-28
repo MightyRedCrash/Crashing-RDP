@@ -129,8 +129,8 @@ def _local_os_and_cpu() -> tuple[str, str, str]:
             import pythoncom
             import win32com.client
 
-            pythoncom.CoInitialize()
-            try:
+            def _com_op():
+                nonlocal os_caption, cpu_name
                 locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
                 svc = locator.ConnectServer(".", "root\\cimv2")
                 for item in svc.ExecQuery("SELECT Caption FROM Win32_OperatingSystem"):
@@ -139,6 +139,9 @@ def _local_os_and_cpu() -> tuple[str, str, str]:
                 for item in svc.ExecQuery("SELECT Name FROM Win32_Processor"):
                     cpu_name = str(item.Name).strip()
                     break
+            pythoncom.CoInitialize()
+            try:
+                _com_op()
             finally:
                 pythoncom.CoUninitialize()
         except Exception:
@@ -334,12 +337,11 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
     import pythoncom
     import win32com.client
 
-    pythoncom.CoInitialize()
-    try:
+    def _com_op():
         locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
         svc = None
         last_exc: Optional[Exception] = None
-
+    
         for user, pwd, authority in _wmi_credential_variants(conn):
             try:
                 svc = locator.ConnectServer(
@@ -357,10 +359,10 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
             except Exception as exc:
                 last_exc = exc
                 svc = None
-
+    
         if svc is None:
             raise last_exc or RuntimeError("WMI ConnectServer falló")
-
+    
         cpu_loads: list[float] = []
         cpu_name = ""
         cores = 0
@@ -374,9 +376,9 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
                 cpu_loads.append(float(proc.LoadPercentage))
             cores += int(proc.NumberOfCores or 0)
             logical += int(proc.NumberOfLogicalProcessors or 0)
-
+    
         cpu_percent = round(sum(cpu_loads) / len(cpu_loads), 1) if cpu_loads else 0.0
-
+    
         hostname = conn.host
         os_name = "Windows Server"
         uptime_str = "N/D"
@@ -385,7 +387,7 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
         ram_free_gb = 0.0
         ram_used_gb = 0.0
         ram_percent = 0.0
-
+    
         for os_obj in svc.ExecQuery(
             "SELECT CSName, Caption, LastBootUpTime, LocalDateTime, TotalVisibleMemorySize, FreePhysicalMemory "
             "FROM Win32_OperatingSystem"
@@ -403,7 +405,7 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
             ram_used_gb = round(used_kb / (1024**2), 2)
             ram_percent = round((used_kb / total_kb) * 100.0, 1) if total_kb > 0 else 0.0
             break
-
+    
         disks: list[DiskMetric] = []
         for d in svc.ExecQuery(
             "SELECT DeviceID, VolumeName, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3"
@@ -423,7 +425,7 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
                     percent=round((used_b / total_b) * 100.0, 1),
                 )
             )
-
+    
         net_rx_bps = 0.0
         net_tx_bps = 0.0
         try:
@@ -435,7 +437,7 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
                 net_tx_bps += float(nic.BytesSentPersec or 0)
         except Exception:
             pass
-
+    
         return SystemMetrics(
             host=conn.host,
             source="WMI / DCOM",
@@ -455,6 +457,9 @@ def collect_wmi_metrics(conn: ServerConnection) -> SystemMetrics:
             net_tx_kbps=round(net_tx_bps / 1024.0, 2),
             disks=disks,
         )
+    pythoncom.CoInitialize()
+    try:
+        return _com_op()
     finally:
         pythoncom.CoUninitialize()
 
@@ -945,8 +950,7 @@ def _collect_wmi_processes(conn: ServerConnection, limit: int = 100) -> tuple[li
     import pythoncom
     import win32com.client
 
-    pythoncom.CoInitialize()
-    try:
+    def _com_op():
         locator = win32com.client.Dispatch("WbemScripting.SWbemLocator")
         svc = None
         last_exc: Optional[Exception] = None
@@ -967,10 +971,10 @@ def _collect_wmi_processes(conn: ServerConnection, limit: int = 100) -> tuple[li
             except Exception as exc:
                 last_exc = exc
                 svc = None
-
+    
         if svc is None:
             raise last_exc or RuntimeError("WMI ConnectServer falló")
-
+    
         logical = 1
         try:
             for cs in svc.ExecQuery("SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem"):
@@ -978,7 +982,7 @@ def _collect_wmi_processes(conn: ServerConnection, limit: int = 100) -> tuple[li
                 break
         except Exception:
             logical = 1
-
+    
         items: list[ProcessInfo] = []
         for obj in svc.ExecQuery(
             "SELECT IDProcess, Name, PercentProcessorTime, WorkingSetPrivate "
@@ -994,9 +998,12 @@ def _collect_wmi_processes(conn: ServerConnection, limit: int = 100) -> tuple[li
             ws_bytes = float(getattr(obj, "WorkingSetPrivate", 0) or 0.0)
             ram_mb = round(ws_bytes / (1024.0 * 1024.0), 1)
             items.append(ProcessInfo(pid=pid, name=raw_name, cpu_pct=cpu_pct, ram_mb=ram_mb, user=""))
-
+    
         items.sort(key=lambda x: (x.cpu_pct, x.ram_mb), reverse=True)
         return (items[: max(1, limit)], "WMI / DCOM")
+    pythoncom.CoInitialize()
+    try:
+        return _com_op()
     finally:
         pythoncom.CoUninitialize()
 

@@ -52,6 +52,8 @@ class DashboardView(QWidget):
         self._group_filter = "Todos"
         self._search_text = ""
         self._cards: dict[str, ServerCard] = {}
+        self._card_pool: dict[str, tuple[tuple, ServerCard]] = {}
+        self._pill_sig: Optional[tuple] = None
         self._filtered_conns: list[ServerConnection] = []
         self._status_cache: dict[str, tuple[bool, Optional[float]]] = {}
         self._update_cache: dict[str, UpdateCheckResult] = {}
@@ -142,10 +144,11 @@ class DashboardView(QWidget):
         )
         self.btn_ping_all.setIcon(svg_icon("refresh", Colors.TEXT_SECONDARY, 15))
         self.btn_check_updates_all.setIcon(svg_icon("win_update", Colors.CYAN, 14))
+        self._pill_sig = None
         if hasattr(self, "_lbl_stats") and self._lbl_stats is not None:
             self._lbl_stats.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
-        if self._cards:
-            for card in self._cards.values():
+        if self._card_pool:
+            for _sig, card in self._card_pool.values():
                 card.refresh_theme()
         else:
             self.refresh()
@@ -170,7 +173,31 @@ class DashboardView(QWidget):
         self._group_filter = group
         self.refresh()
 
+    @staticmethod
+    def _card_signature(c: ServerConnection) -> tuple:
+        return (
+            c.name,
+            c.host,
+            c.port,
+            c.protocol,
+            c.is_favorite,
+            c.is_pinned_monitor,
+            c.group,
+            c.thumbnail_file,
+        )
+
     def _rebuild_filter_pills(self, all_conns: list[ServerConnection]) -> None:
+        groups = ["Todos"] + sorted({c.group or "General" for c in all_conns})
+        if self._group_filter not in groups:
+            self._group_filter = "Todos"
+
+        total = len(all_conns)
+        favs = sum(1 for c in all_conns if c.is_favorite)
+        sig = (tuple(groups), self._group_filter, total, favs)
+        if sig == self._pill_sig and self.filter_bar.count() > 0:
+            return
+        self._pill_sig = sig
+
         while self.filter_bar.count() > 0:
             item = self.filter_bar.takeAt(0)
             w = item.widget()
@@ -178,10 +205,6 @@ class DashboardView(QWidget):
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
-
-        groups = ["Todos"] + sorted({c.group or "General" for c in all_conns})
-        if self._group_filter not in groups:
-            self._group_filter = "Todos"
 
         for g in groups:
             btn = QPushButton(g)
@@ -191,8 +214,6 @@ class DashboardView(QWidget):
             btn.clicked.connect(lambda _=False, grp=g: self._set_group_filter(grp))
             self.filter_bar.addWidget(btn)
 
-        total = len(all_conns)
-        favs = sum(1 for c in all_conns if c.is_favorite)
         stats = QLabel(f"{total} servidores · {favs} favoritos")
         stats.setStyleSheet(f"font-size: 12px; color: {Colors.TEXT_MUTED};")
         self._lbl_stats = stats
@@ -205,6 +226,14 @@ class DashboardView(QWidget):
         try:
             all_conns = self.store.all()
             self._rebuild_filter_pills(all_conns)
+
+            # Prune cards for deleted connections
+            all_ids = {c.id for c in all_conns}
+            for dead_id in [cid for cid in self._card_pool if cid not in all_ids]:
+                _sig, dead_card = self._card_pool.pop(dead_id)
+                dead_card.hide()
+                dead_card.setParent(None)
+                dead_card.deleteLater()
 
             filtered = []
             for c in all_conns:
@@ -221,11 +250,18 @@ class DashboardView(QWidget):
             # Favorites first, then most recently connected, then name
             filtered.sort(key=lambda c: (not c.is_favorite, not bool(c.last_connected), c.name.lower()))
             self._filtered_conns = list(filtered)
+            visible_ids = {c.id for c in filtered}
 
+            # Detach items from layout; hide pooled ServerCards instead of destroying them
             while self.grid_layout.count() > 0:
                 item = self.grid_layout.takeAt(0)
                 w = item.widget()
-                if w:
+                if w is None:
+                    continue
+                if isinstance(w, ServerCard):
+                    if w.conn.id not in visible_ids:
+                        w.hide()
+                else:
                     w.hide()
                     w.setParent(None)
                     w.deleteLater()
@@ -242,21 +278,33 @@ class DashboardView(QWidget):
 
             cols = max(1, (max(640, self.width() - 60)) // 320)
             for idx, conn in enumerate(filtered):
-                card = ServerCard(conn, self.store.thumbnail_path(conn))
-                card.connect_requested.connect(self.connect_requested.emit)
-                card.connect_external_requested.connect(self.connect_external_requested.emit)
-                card.ping_requested.connect(self.ping_requested.emit)
-                card.ports_requested.connect(self.ports_requested.emit)
-                card.monitor_requested.connect(self.monitor_requested.emit)
-                card.search_requested.connect(self.search_requested.emit)
-                card.check_updates_requested.connect(self.check_single_update)
-                card.favorite_toggled.connect(self.favorite_toggled.emit)
-                card.pin_monitor_toggled.connect(self.pin_monitor_toggled.emit)
-                card.rename_requested.connect(self.rename_requested.emit)
-                card.edit_requested.connect(self.edit_requested.emit)
-                card.duplicate_requested.connect(self.duplicate_requested.emit)
-                card.delete_requested.connect(self.delete_requested.emit)
-                card.selected.connect(self.server_selected.emit)
+                sig = self._card_signature(conn)
+                pooled = self._card_pool.get(conn.id)
+                if pooled is not None and pooled[0] == sig:
+                    card = pooled[1]
+                    card.show()
+                else:
+                    if pooled is not None:
+                        old_card = pooled[1]
+                        old_card.hide()
+                        old_card.setParent(None)
+                        old_card.deleteLater()
+                    card = ServerCard(conn, self.store.thumbnail_path(conn))
+                    card.connect_requested.connect(self.connect_requested.emit)
+                    card.connect_external_requested.connect(self.connect_external_requested.emit)
+                    card.ping_requested.connect(self.ping_requested.emit)
+                    card.ports_requested.connect(self.ports_requested.emit)
+                    card.monitor_requested.connect(self.monitor_requested.emit)
+                    card.search_requested.connect(self.search_requested.emit)
+                    card.check_updates_requested.connect(self.check_single_update)
+                    card.favorite_toggled.connect(self.favorite_toggled.emit)
+                    card.pin_monitor_toggled.connect(self.pin_monitor_toggled.emit)
+                    card.rename_requested.connect(self.rename_requested.emit)
+                    card.edit_requested.connect(self.edit_requested.emit)
+                    card.duplicate_requested.connect(self.duplicate_requested.emit)
+                    card.delete_requested.connect(self.delete_requested.emit)
+                    card.selected.connect(self.server_selected.emit)
+                    self._card_pool[conn.id] = (sig, card)
 
                 if conn.id in self._status_cache:
                     online, lat = self._status_cache[conn.id]

@@ -16,10 +16,19 @@ class WrapFlowLayout(QLayout):
         self._items: list[QLayoutItem] = []
         self._h_spacing = h_spacing
         self._v_spacing = v_spacing
+        self._hfw_cache: dict[int, int] = {}
+        self._min_cache: Optional[QSize] = None
         self.setContentsMargins(margin, margin, margin, margin)
+
+    def invalidate(self) -> None:
+        self._hfw_cache.clear()
+        self._min_cache = None
+        super().invalidate()
 
     def addItem(self, item: QLayoutItem) -> None:
         self._items.append(item)
+        self._hfw_cache.clear()
+        self._min_cache = None
 
     def count(self) -> int:
         return len(self._items)
@@ -31,6 +40,8 @@ class WrapFlowLayout(QLayout):
 
     def takeAt(self, index: int) -> Optional[QLayoutItem]:
         if 0 <= index < len(self._items):
+            self._hfw_cache.clear()
+            self._min_cache = None
             return self._items.pop(index)
         return None
 
@@ -41,7 +52,15 @@ class WrapFlowLayout(QLayout):
         return True
 
     def heightForWidth(self, width: int) -> int:
-        return self._do_layout(QRect(0, 0, max(120, width), 0), test_only=True)
+        w = max(120, int(width))
+        cached = self._hfw_cache.get(w)
+        if cached is not None:
+            return cached
+        val = self._do_layout(QRect(0, 0, w, 0), test_only=True)
+        if len(self._hfw_cache) >= 64:
+            self._hfw_cache.clear()
+        self._hfw_cache[w] = val
+        return val
 
     def setGeometry(self, rect: QRect) -> None:
         super().setGeometry(rect)
@@ -51,14 +70,18 @@ class WrapFlowLayout(QLayout):
         return self.minimumSize()
 
     def minimumSize(self) -> QSize:
+        if self._min_cache is not None:
+            return self._min_cache
         size = QSize(0, 0)
+        parent_w = self.parentWidget()
         for item in self._items:
             w = item.widget()
-            if w is not None and not w.isVisibleTo(self.parentWidget()):
+            if w is not None and parent_w is not None and not w.isVisibleTo(parent_w):
                 continue
             size = size.expandedTo(item.minimumSize())
         l, t, r, b = self.getContentsMargins()
         size += QSize(l + r, t + b)
+        self._min_cache = size
         return size
 
     def _do_layout(self, rect: QRect, test_only: bool) -> int:

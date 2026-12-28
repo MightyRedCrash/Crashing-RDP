@@ -541,8 +541,7 @@ def _connect_wmi_service(conn: ServerConnection):
 def _list_sessions_wmi(conn: ServerConnection) -> list[RdpUserSession]:
     import pythoncom
 
-    pythoncom.CoInitialize()
-    try:
+    def _query() -> list[RdpUserSession]:
         svc = _connect_wmi_service(conn)
         seen_sids: set[int] = set()
         sessions: list[RdpUserSession] = []
@@ -576,6 +575,10 @@ def _list_sessions_wmi(conn: ServerConnection) -> list[RdpUserSession]:
             )
         sessions.sort(key=lambda s: (s.username.lower(), s.session_id))
         return sessions
+
+    pythoncom.CoInitialize()
+    try:
+        return _query()
     finally:
         pythoncom.CoUninitialize()
 
@@ -588,8 +591,7 @@ def _send_message_wmi(conn: ServerConnection, session_ids: list[int], title: str
     encoded = _build_local_wts_ps_encoded(session_ids, title, message)
     cmd_line = f"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}"
 
-    pythoncom.CoInitialize()
-    try:
+    def _exec() -> int:
         svc = _connect_wmi_service(conn)
         proc_cls = svc.Get("Win32_Process")
         in_params = proc_cls.Methods_("Create").InParameters.SpawnInstance_()
@@ -599,6 +601,10 @@ def _send_message_wmi(conn: ServerConnection, session_ids: list[int], title: str
         if rc != 0:
             raise RuntimeError(f"Win32_Process.Create devolvió código {rc}")
         return len(session_ids)
+
+    pythoncom.CoInitialize()
+    try:
+        return _exec()
     finally:
         pythoncom.CoUninitialize()
 
