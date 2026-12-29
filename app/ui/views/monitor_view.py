@@ -483,30 +483,36 @@ class MonitorView(QWidget):
         )
         was_sorting = self.proc_table.isSortingEnabled()
         self.proc_table.setSortingEnabled(False)
-        self.proc_table.setRowCount(len(rows))
-        for r, proc in enumerate(rows):
-            name_item = QTableWidgetItem(proc.name)
-            pid_item = _NumericTableItem(str(proc.pid), float(proc.pid))
-            pid_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            cpu_item = _NumericTableItem(f"{proc.cpu_pct:.1f}%", proc.cpu_pct)
-            cpu_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            ram_item = _NumericTableItem(f"{proc.ram_mb:,.1f}", proc.ram_mb)
-            ram_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            user_item = QTableWidgetItem(proc.user or "--")
+        self.proc_table.setUpdatesEnabled(False)
+        danger_col = QColor(Colors.DANGER)
+        warn_col = QColor(Colors.WARNING)
+        try:
+            self.proc_table.setRowCount(len(rows))
+            for r, proc in enumerate(rows):
+                name_item = QTableWidgetItem(proc.name)
+                pid_item = _NumericTableItem(str(proc.pid), float(proc.pid))
+                pid_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                cpu_item = _NumericTableItem(f"{proc.cpu_pct:.1f}%", proc.cpu_pct)
+                cpu_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                ram_item = _NumericTableItem(f"{proc.ram_mb:,.1f}", proc.ram_mb)
+                ram_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                user_item = QTableWidgetItem(proc.user or "--")
 
-            if proc.cpu_pct >= 80.0:
-                cpu_item.setForeground(QColor(Colors.DANGER))
-            elif proc.cpu_pct >= 50.0:
-                cpu_item.setForeground(QColor(Colors.WARNING))
-            if proc.ram_mb >= 1024.0:
-                ram_item.setForeground(QColor(Colors.WARNING))
+                if proc.cpu_pct >= 80.0:
+                    cpu_item.setForeground(danger_col)
+                elif proc.cpu_pct >= 50.0:
+                    cpu_item.setForeground(warn_col)
+                if proc.ram_mb >= 1024.0:
+                    ram_item.setForeground(warn_col)
 
-            self.proc_table.setItem(r, 0, name_item)
-            self.proc_table.setItem(r, 1, pid_item)
-            self.proc_table.setItem(r, 2, cpu_item)
-            self.proc_table.setItem(r, 3, ram_item)
-            self.proc_table.setItem(r, 4, user_item)
-        self.proc_table.setSortingEnabled(was_sorting)
+                self.proc_table.setItem(r, 0, name_item)
+                self.proc_table.setItem(r, 1, pid_item)
+                self.proc_table.setItem(r, 2, cpu_item)
+                self.proc_table.setItem(r, 3, ram_item)
+                self.proc_table.setItem(r, 4, user_item)
+        finally:
+            self.proc_table.setUpdatesEnabled(True)
+            self.proc_table.setSortingEnabled(was_sorting)
 
         if query:
             self.lbl_proc_meta.setText(

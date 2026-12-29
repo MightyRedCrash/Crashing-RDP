@@ -201,12 +201,13 @@ class _InteractiveConsole(QPlainTextEdit):
         super().__init__(parent)
         self.setReadOnly(False)
         self.setUndoRedoEnabled(False)
-        self.setMaximumBlockCount(3000)
+        self.setMaximumBlockCount(1500)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setCursorWidth(2)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
 
         self._shell_kind: str = "powershell"
+        self._fmt_cache: dict[tuple[str, str], QTextCharFormat] = {}
         self._anchor_block: Optional[QTextBlock] = None
         self._anchor_col: int = 0
         self._prompt_active: bool = False
@@ -240,18 +241,26 @@ class _InteractiveConsole(QPlainTextEdit):
         return self._end_pos()
 
     def _char_format(self, kind: str) -> QTextCharFormat:
+        key = (self._shell_kind, kind)
+        cached = self._fmt_cache.get(key)
+        if cached is not None:
+            return cached
         pal = _SHELL_STYLES.get(self._shell_kind, _SHELL_STYLES["powershell"])
-        color_map = {
-            "out": pal["text"],
-            "err": pal["err"],
-            "sys": pal["sys"],
-            "prompt": pal["prompt"],
-            "prompt_admin": pal["prompt_admin"],
-            "cmd": pal["text"],
-        }
-        color_map.update(_TOKEN_COLORS)
+        color_hex = _TOKEN_COLORS.get(kind)
+        if color_hex is None:
+            if kind == "err":
+                color_hex = pal["err"]
+            elif kind == "sys":
+                color_hex = pal["sys"]
+            elif kind == "prompt":
+                color_hex = pal["prompt"]
+            elif kind == "prompt_admin":
+                color_hex = pal["prompt_admin"]
+            else:
+                color_hex = pal["text"]
         fmt = QTextCharFormat()
-        fmt.setForeground(QColor(color_map.get(kind, pal["text"])))
+        fmt.setForeground(QColor(color_hex))
+        self._fmt_cache[key] = fmt
         return fmt
 
     def _highlight_active_input(self) -> None:
@@ -266,15 +275,19 @@ class _InteractiveConsole(QPlainTextEdit):
             doc = self.document()
             base_fmt = self._char_format("cmd")
             hc = QTextCursor(doc)
-            hc.setPosition(start)
-            hc.setPosition(start + len(cmd), QTextCursor.MoveMode.KeepAnchor)
-            hc.setCharFormat(base_fmt)
+            hc.beginEditBlock()
+            try:
+                hc.setPosition(start)
+                hc.setPosition(start + len(cmd), QTextCursor.MoveMode.KeepAnchor)
+                hc.setCharFormat(base_fmt)
 
-            for tok_start, tok_len, tok_kind in tokenize_command_line(cmd):
-                if tok_kind in _TOKEN_COLORS:
-                    hc.setPosition(start + tok_start)
-                    hc.setPosition(start + tok_start + tok_len, QTextCursor.MoveMode.KeepAnchor)
-                    hc.setCharFormat(self._char_format(tok_kind))
+                for tok_start, tok_len, tok_kind in tokenize_command_line(cmd):
+                    if tok_kind in _TOKEN_COLORS:
+                        hc.setPosition(start + tok_start)
+                        hc.setPosition(start + tok_start + tok_len, QTextCursor.MoveMode.KeepAnchor)
+                        hc.setCharFormat(self._char_format(tok_kind))
+            finally:
+                hc.endEditBlock()
         finally:
             self._highlighting = False
 

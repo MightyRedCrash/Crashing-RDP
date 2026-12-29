@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import fnmatch
+import functools
 import json
 import os
 import socket
@@ -42,16 +43,22 @@ class FileSearchResult:
     host: str
 
 
-def is_local_host(host: str) -> bool:
-    h = (host or "").strip().lower()
-    if h in {"", "localhost", "127.0.0.1", "::1", "."}:
-        return True
+@functools.lru_cache(maxsize=1)
+def _local_host_names() -> frozenset[str]:
+    names = {"", "localhost", "127.0.0.1", "::1", "."}
     try:
-        if h == socket.gethostname().lower() or h == socket.getfqdn().lower():
-            return True
+        names.add(socket.gethostname().lower())
     except Exception:
         pass
-    return False
+    try:
+        names.add(socket.getfqdn().lower())
+    except Exception:
+        pass
+    return frozenset(names)
+
+
+def is_local_host(host: str) -> bool:
+    return (host or "").strip().lower() in _local_host_names()
 
 
 def format_search_path(local_path: str, host: str, remote_mode: bool) -> str:

@@ -585,6 +585,16 @@ class AlertsView(QWidget):
         self._update_schedule_hint()
         self.refresh_theme()
 
+        self._sched_timer = QTimer(self)
+        self._sched_timer.setInterval(20_000)
+        self._sched_timer.timeout.connect(self._check_scheduled_summary)
+        self._sched_timer.start()
+
+        self._boot_sched_timer = QTimer(self)
+        self._boot_sched_timer.setSingleShot(True)
+        self._boot_sched_timer.timeout.connect(self._check_scheduled_summary)
+        self._boot_sched_timer.start(4_000)
+
     def reload_config(self) -> None:
         """Reloads persisted AlertConfig (e.g. after profile import) into UI controls."""
         self._cfg = load_alert_config(self._data_dir, allow_legacy_fallback=False)
@@ -660,16 +670,6 @@ class AlertsView(QWidget):
         self._test_worker = tw
         tw.finished_test.connect(self._on_test_done)
         tw.start()
-
-        self._sched_timer = QTimer(self)
-        self._sched_timer.setInterval(20_000)
-        self._sched_timer.timeout.connect(self._check_scheduled_summary)
-        self._sched_timer.start()
-
-        self._boot_sched_timer = QTimer(self)
-        self._boot_sched_timer.setSingleShot(True)
-        self._boot_sched_timer.timeout.connect(self._check_scheduled_summary)
-        self._boot_sched_timer.start(4_000)
 
     def _style_state_badge(self, active_count: int = 0) -> None:
         if self._monitoring:

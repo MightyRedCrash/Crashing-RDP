@@ -296,6 +296,7 @@ En el servidor: Enable-PSRemoting -Force</pre>
 
 <h3>Novedades recientes ({APP_VERSION} · {APP_LAST_MODIFIED})</h3>
 <ul>
+  <li><b>Optimización integral de rendimiento y código (2.6.6):</b> vistas secundarias <i>lazy</i> (−74.7% de widgets al iniciar y cambio de tema <b>2.47×</b> más rápido), cliente VNC con buffer de <code>64 KB</code> y decodificación CPIXEL/ZRLE vectorizada (<b>~50×</b> más rápida), caché de miniaturas e ícono de app, poda de reglas QSS muertas, caché de <code>is_local_host()</code>, mejoras de consola en <b>Crashing-POWER</b> (<code>maximumBlockCount=1500</code>, caché de formatos) y tabla de <b>Monitor</b>, liberación COM segura y corrección de leak de <code>QTimer</code> en <b>Crashing-Alerts!</b>.</li>
   <li><b>Logo tipográfico personalizado en barra superior:</b> nuevo wordmark vectorial SVG HiDPI 2× con geometría chamfered/rounded (<code>build_wordmark_svg</code> / <code>build_wordmark_pixmap</code>) que se adapta automáticamente a todos los temas y colores de énfasis, junto a un badge compacto de versión.</li>
   <li><b>Panel de Estado → Expandir abre el Monitor completo:</b> al expandir un servidor fijado (o <b>PC local</b>), navega directo al <b>Monitor</b> de ese equipo con sus gráficas y tabla de <b>procesos en ejecución</b> en vivo.</li>
   <li><b>Selector libre de puerto en conexiones VNC/RDP:</b> campo numérico <b>Puerto</b> (<code>1–65535</code>) en el diálogo de conexión para usar cualquier puerto no estándar en VNC o RDP (con auto-ajuste <code>3389 ↔ 5900</code> sin pisar puertos personalizados).</li>

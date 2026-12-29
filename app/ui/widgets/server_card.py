@@ -33,6 +33,8 @@ from app.ui.theme import Colors, svg_icon
 class ThumbnailCanvas(QWidget):
     """Renders the rounded 16:9 last-session screenshot or a sleek dark placeholder."""
 
+    _placeholder_cache: dict[tuple[int, int, str, str], QPixmap] = {}
+
     clicked = Signal()
 
     def __init__(self, conn: ServerConnection, thumb_path: Optional[Path], parent=None) -> None:
@@ -40,6 +42,8 @@ class ThumbnailCanvas(QWidget):
         self._conn = conn
         self._thumb_path = thumb_path
         self._pixmap: Optional[QPixmap] = None
+        self._scaled_cache: Optional[QPixmap] = None
+        self._scaled_size: tuple[int, int] = (0, 0)
         self._hovered = False
         self.setFixedHeight(148)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -48,6 +52,8 @@ class ThumbnailCanvas(QWidget):
     def reload_thumbnail(self, thumb_path: Optional[Path]) -> None:
         self._thumb_path = thumb_path
         self._pixmap = None
+        self._scaled_cache = None
+        self._scaled_size = (0, 0)
         if thumb_path and thumb_path.exists():
             pm = QPixmap(str(thumb_path))
             if not pm.isNull():
@@ -90,11 +96,15 @@ class ThumbnailCanvas(QWidget):
         p.setClipPath(clip)
 
         if self._pixmap is not None:
-            scaled = self._pixmap.scaled(
-                self.size(),
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+            cur_sz = (self.width(), self.height())
+            if self._scaled_cache is None or self._scaled_size != cur_sz:
+                self._scaled_cache = self._pixmap.scaled(
+                    self.size(),
+                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                self._scaled_size = cur_sz
+            scaled = self._scaled_cache
             sx = max(0, (scaled.width() - self.width()) // 2)
             sy = max(0, (scaled.height() - self.height()) // 2)
             p.drawPixmap(0, 0, scaled, sx, sy, self.width(), self.height())
@@ -105,53 +115,61 @@ class ThumbnailCanvas(QWidget):
             vignette.setColorAt(1.0, QColor(11, 13, 18, 170))
             p.fillRect(rect, vignette)
         else:
-            # Theme-adaptive geometric placeholder
-            bg = QLinearGradient(0, 0, rect.width(), rect.height())
-            bg.setColorAt(0.0, QColor(Colors.BG_PLOT))
-            bg.setColorAt(1.0, QColor(Colors.BG_BASE))
-            p.fillRect(rect, bg)
+            ph_key = (self.width(), self.height(), Colors.CURRENT_THEME, Colors.CURRENT_ACCENT)
+            ph_pm = self._placeholder_cache.get(ph_key)
+            if ph_pm is None:
+                if len(self._placeholder_cache) > 24:
+                    self._placeholder_cache.clear()
+                ph_pm = QPixmap(self.width(), self.height())
+                ph_pm.fill(Qt.GlobalColor.transparent)
+                pp = QPainter(ph_pm)
+                pp.setRenderHint(QPainter.RenderHint.Antialiasing)
+                bg = QLinearGradient(0, 0, rect.width(), rect.height())
+                bg.setColorAt(0.0, QColor(Colors.BG_PLOT))
+                bg.setColorAt(1.0, QColor(Colors.BG_BASE))
+                pp.fillRect(rect, bg)
 
-            # Faint dot-grid pattern using active accent color
-            dot_col = QColor(Colors.ACCENT)
-            dot_col.setAlpha(40)
-            dot_pen = QPen(dot_col, 1)
-            p.setPen(dot_pen)
-            for gx in range(16, int(rect.width()), 24):
-                for gy in range(16, int(rect.height()), 24):
-                    p.drawPoint(gx, gy)
+                dot_col = QColor(Colors.ACCENT)
+                dot_col.setAlpha(40)
+                pp.setPen(QPen(dot_col, 1))
+                for gx in range(16, int(rect.width()), 24):
+                    for gy in range(16, int(rect.height()), 24):
+                        pp.drawPoint(gx, gy)
 
-            # Minimal monitor outline (safe for both hex and rgba() theme tokens)
-            box = QRectF(rect.width() / 2 - 28, rect.height() / 2 - 26, 56, 36)
-            outline_col = QColor(Colors.ACCENT_BORDER if Colors.IS_AERO else Colors.BORDER_STRONG)
-            if not outline_col.isValid():
-                outline_col = QColor(Colors.ACCENT)
-            p.setPen(QPen(outline_col, 1.6))
-            fill_col = QColor(Colors.BG_PLOT if Colors.IS_AERO else Colors.BG_ELEVATED)
-            if not fill_col.isValid():
-                fill_col = QColor(Colors.BG_BASE)
-            fill_col.setAlpha(180)
-            p.setBrush(fill_col)
-            p.drawRoundedRect(box, 6, 6)
-            p.drawLine(
-                int(rect.width() / 2 - 12),
-                int(box.bottom() + 6),
-                int(rect.width() / 2 + 12),
-                int(box.bottom() + 6),
-            )
-            p.drawLine(
-                int(rect.width() / 2),
-                int(box.bottom()),
-                int(rect.width() / 2),
-                int(box.bottom() + 6),
-            )
+                box = QRectF(rect.width() / 2 - 28, rect.height() / 2 - 26, 56, 36)
+                outline_col = QColor(Colors.ACCENT_BORDER if Colors.IS_AERO else Colors.BORDER_STRONG)
+                if not outline_col.isValid():
+                    outline_col = QColor(Colors.ACCENT)
+                pp.setPen(QPen(outline_col, 1.6))
+                fill_col = QColor(Colors.BG_PLOT if Colors.IS_AERO else Colors.BG_ELEVATED)
+                if not fill_col.isValid():
+                    fill_col = QColor(Colors.BG_BASE)
+                fill_col.setAlpha(180)
+                pp.setBrush(fill_col)
+                pp.drawRoundedRect(box, 6, 6)
+                pp.drawLine(
+                    int(rect.width() / 2 - 12),
+                    int(box.bottom() + 6),
+                    int(rect.width() / 2 + 12),
+                    int(box.bottom() + 6),
+                )
+                pp.drawLine(
+                    int(rect.width() / 2),
+                    int(box.bottom()),
+                    int(rect.width() / 2),
+                    int(box.bottom() + 6),
+                )
 
-            p.setPen(QColor(Colors.TEXT_MUTED))
-            p.setFont(QFont("Segoe UI Variable", 8.5))
-            p.drawText(
-                QRectF(10, box.bottom() + 12, rect.width() - 20, 22),
-                Qt.AlignmentFlag.AlignCenter,
-                "Sin captura previa · Conectá para generar miniatura",
-            )
+                pp.setPen(QColor(Colors.TEXT_MUTED))
+                pp.setFont(QFont("Segoe UI Variable", 8.5))
+                pp.drawText(
+                    QRectF(10, box.bottom() + 12, rect.width() - 20, 22),
+                    Qt.AlignmentFlag.AlignCenter,
+                    "Sin captura previa · Conectá para generar miniatura",
+                )
+                pp.end()
+                self._placeholder_cache[ph_key] = ph_pm
+            p.drawPixmap(0, 0, ph_pm)
 
         # Hover overlay hint
         if self._hovered:

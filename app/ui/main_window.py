@@ -185,32 +185,18 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.tabCloseRequested.connect(self._close_workspace_tab)
         self.workspace_tabs.currentChanged.connect(self._on_workspace_tab_changed)
 
-        # Tab 0: Home stack (Conexiones, Favoritos, Panel de Estado, Ping, Puertos, Monitor)
+        # Tab 0: Home stack (Conexiones eager; secondary views instantiated lazily on first access)
         self.home_stack = QStackedWidget()
         self.dashboard_view = DashboardView(self.store, self)
-        self.status_board_view = StatusBoardView(
-            self.store,
-            initial_refresh_sec=self.settings.refresh_sec,
-            settings=self.settings,
-            parent=self,
-        )
-        self.ping_view = PingView(self)
-        self.ports_view = PortsView(self)
-        self.monitor_view = MonitorView(
-            initial_refresh_sec=self.settings.refresh_sec, parent=self
-        )
-        self.search_view = FileSearchView(self)
-        self.alerts_view = AlertsView(self.store, data_dir=self.settings.base_dir, parent=self)
-        self.powershell_view = PowerShellView(self)
+        self._status_board_view: Optional[StatusBoardView] = None
+        self._ping_view: Optional[PingView] = None
+        self._ports_view: Optional[PortsView] = None
+        self._monitor_view: Optional[MonitorView] = None
+        self._search_view: Optional[FileSearchView] = None
+        self._alerts_view: Optional[AlertsView] = None
+        self._powershell_view: Optional[PowerShellView] = None
 
         self.home_stack.addWidget(self.dashboard_view)     # 0
-        self.home_stack.addWidget(self.status_board_view)  # 1
-        self.home_stack.addWidget(self.ping_view)          # 2
-        self.home_stack.addWidget(self.ports_view)         # 3
-        self.home_stack.addWidget(self.monitor_view)       # 4
-        self.home_stack.addWidget(self.search_view)        # 5
-        self.home_stack.addWidget(self.alerts_view)        # 6
-        self.home_stack.addWidget(self.powershell_view)    # 7
 
         self.workspace_tabs.addTab(
             self.home_stack,
@@ -258,6 +244,7 @@ class MainWindow(QMainWindow):
         self._startup_wu_timer.start(1200)
 
         QTimer.singleShot(550, self._show_post_update_summary_if_any)
+        QTimer.singleShot(1500, self._ensure_alerts_if_scheduled)
 
         self._startup_app_update_timer = QTimer(self)
         self._startup_app_update_timer.setSingleShot(True)
@@ -356,13 +343,108 @@ class MainWindow(QMainWindow):
         self.dashboard_view.delete_requested.connect(self._delete_server)
         self.dashboard_view.server_selected.connect(self._on_server_selected)
 
-        self.status_board_view.connect_requested.connect(self._connect_rdp)
-        self.status_board_view.ping_requested.connect(self._open_ping_for)
-        self.status_board_view.ports_requested.connect(self._open_ports_for)
-        self.status_board_view.monitor_requested.connect(self._open_monitor_for)
-        self.status_board_view.pins_changed.connect(self.dashboard_view.refresh)
-        self.status_board_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
-        self.monitor_view.refresh_interval_changed.connect(self._on_refresh_interval_changed)
+    # -- Lazy secondary views (keeps boot fast & light; 100% attribute-compatible) --
+
+    @property
+    def status_board_view(self) -> StatusBoardView:
+        if self._status_board_view is None:
+            v = StatusBoardView(
+                self.store,
+                initial_refresh_sec=self.settings.refresh_sec,
+                settings=self.settings,
+                parent=self,
+            )
+            v.connect_requested.connect(self._connect_rdp)
+            v.ping_requested.connect(self._open_ping_for)
+            v.ports_requested.connect(self._open_ports_for)
+            v.monitor_requested.connect(self._open_monitor_for)
+            v.pins_changed.connect(self.dashboard_view.refresh)
+            v.refresh_interval_changed.connect(self._on_refresh_interval_changed)
+            self.home_stack.addWidget(v)
+            self._status_board_view = v
+            v.refresh()
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._status_board_view
+
+    @property
+    def ping_view(self) -> PingView:
+        if self._ping_view is None:
+            v = PingView(self)
+            self.home_stack.addWidget(v)
+            self._ping_view = v
+            v.set_servers(self.store.all())
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._ping_view
+
+    @property
+    def ports_view(self) -> PortsView:
+        if self._ports_view is None:
+            v = PortsView(self)
+            self.home_stack.addWidget(v)
+            self._ports_view = v
+            v.set_servers(self.store.all())
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._ports_view
+
+    @property
+    def monitor_view(self) -> MonitorView:
+        if self._monitor_view is None:
+            v = MonitorView(initial_refresh_sec=self.settings.refresh_sec, parent=self)
+            v.refresh_interval_changed.connect(self._on_refresh_interval_changed)
+            self.home_stack.addWidget(v)
+            self._monitor_view = v
+            v.set_servers(self.store.all())
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._monitor_view
+
+    @property
+    def search_view(self) -> FileSearchView:
+        if self._search_view is None:
+            v = FileSearchView(self)
+            self.home_stack.addWidget(v)
+            self._search_view = v
+            v.set_servers(self.store.all())
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._search_view
+
+    @property
+    def alerts_view(self) -> AlertsView:
+        if self._alerts_view is None:
+            v = AlertsView(self.store, data_dir=self.settings.base_dir, parent=self)
+            self.home_stack.addWidget(v)
+            self._alerts_view = v
+            v.set_servers(self.store.all())
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._alerts_view
+
+    @property
+    def powershell_view(self) -> PowerShellView:
+        if self._powershell_view is None:
+            v = PowerShellView(self)
+            self.home_stack.addWidget(v)
+            self._powershell_view = v
+            v.set_servers(self.store.all(), active_ids=set(self._rdp_tabs.keys()))
+            if hasattr(v, "refresh_language"):
+                v.refresh_language()
+        return self._powershell_view
+
+    def _ensure_alerts_if_scheduled(self) -> None:
+        if self._alerts_view is not None:
+            return
+        try:
+            from app.services.alerts_engine import load_alert_config
+
+            cfg = load_alert_config(self.settings.base_dir)
+            if cfg.summary_enabled:
+                _ = self.alerts_view
+        except Exception:
+            pass
 
     def _sync_all_views(self) -> None:
         servers = self.store.all()
@@ -371,13 +453,20 @@ class MainWindow(QMainWindow):
         self.sidebar.set_servers(servers, self._selected_server_id)
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
         self.dashboard_view.refresh()
-        self.status_board_view.refresh()
-        self.ping_view.set_servers(servers)
-        self.ports_view.set_servers(servers)
-        self.monitor_view.set_servers(servers)
-        self.search_view.set_servers(servers)
-        self.alerts_view.set_servers(servers)
-        self.powershell_view.set_servers(servers, active_ids=set(self._rdp_tabs.keys()))
+        if self._status_board_view is not None:
+            self._status_board_view.refresh()
+        if self._ping_view is not None:
+            self._ping_view.set_servers(servers)
+        if self._ports_view is not None:
+            self._ports_view.set_servers(servers)
+        if self._monitor_view is not None:
+            self._monitor_view.set_servers(servers)
+        if self._search_view is not None:
+            self._search_view.set_servers(servers)
+        if self._alerts_view is not None:
+            self._alerts_view.set_servers(servers)
+        if self._powershell_view is not None:
+            self._powershell_view.set_servers(servers, active_ids=set(self._rdp_tabs.keys()))
 
     def _toggle_sidebar(self) -> None:
         self.sidebar.toggle_expanded()
@@ -387,14 +476,16 @@ class MainWindow(QMainWindow):
 
     def _after_sidebar_toggled(self) -> None:
         self._sync_active_rdp_size()
-        if self.status_board_view.isVisible():
-            self.status_board_view._reflow_tiles()
+        if self._status_board_view is not None and self._status_board_view.isVisible():
+            self._status_board_view._reflow_tiles()
 
     def _on_refresh_interval_changed(self, sec: int) -> None:
         self.settings.refresh_sec = sec
         self.settings.save()
-        self.status_board_view.set_refresh_seconds(sec)
-        self.monitor_view.set_refresh_seconds(sec)
+        if self._status_board_view is not None:
+            self._status_board_view.set_refresh_seconds(sec)
+        if self._monitor_view is not None:
+            self._monitor_view.set_refresh_seconds(sec)
 
     def _on_theme_changed(self, theme_id: str) -> None:
         self.settings.theme = theme_id
@@ -408,16 +499,20 @@ class MainWindow(QMainWindow):
         self._apply_live_appearance()
 
     def _all_themeable_views(self) -> list[QWidget]:
-        return [
-            self.dashboard_view,
-            self.status_board_view,
-            self.ping_view,
-            self.ports_view,
-            self.monitor_view,
-            self.search_view,
-            self.alerts_view,
-            self.powershell_view,
-        ] + list(self._rdp_tabs.values())
+        views: list[QWidget] = [self.dashboard_view]
+        for v in (
+            self._status_board_view,
+            self._ping_view,
+            self._ports_view,
+            self._monitor_view,
+            self._search_view,
+            self._alerts_view,
+            self._powershell_view,
+        ):
+            if v is not None:
+                views.append(v)
+        views.extend(self._rdp_tabs.values())
+        return views
 
     def _refresh_view_theme_if_dirty(self, widget: Optional[QWidget]) -> None:
         if widget is None or widget not in self._dirty_theme_views:
@@ -616,35 +711,40 @@ class MainWindow(QMainWindow):
                     if candidates:
                         pythoncom.CoInitialize()
                         try:
-                            shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-                            shell32.SHChangeNotify.argtypes = [
-                                wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p
-                            ]
-                            ws = win32com.client.Dispatch("WScript.Shell")
-                            desired = f"{target_ico},0"
-                            for lnk in candidates:
-                                if expected_gen != self._icon_sync_gen:
-                                    return
-                                try:
-                                    sc = ws.CreateShortcut(str(lnk))
-                                    tgt = (sc.TargetPath or "").lower()
-                                    if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
-                                        if sc.IconLocation != desired:
-                                            sc.IconLocation = desired
-                                            sc.Save()
-                                            changed = True
-                                            try:
-                                                # SHCNE_UPDATEITEM (0x2000), SHCNF_PATHW (0x0005)
-                                                shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(lnk)), None)
-                                            except Exception:
-                                                pass
-                                except Exception:
-                                    continue
-                            if changed:
-                                try:
-                                    shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
-                                except Exception:
-                                    pass
+                            def _run_com_sync() -> bool:
+                                loc_changed = False
+                                shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+                                shell32.SHChangeNotify.argtypes = [
+                                    wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p
+                                ]
+                                ws = win32com.client.Dispatch("WScript.Shell")
+                                desired = f"{target_ico},0"
+                                for lnk in candidates:
+                                    if expected_gen != self._icon_sync_gen:
+                                        return loc_changed
+                                    try:
+                                        sc = ws.CreateShortcut(str(lnk))
+                                        tgt = (sc.TargetPath or "").lower()
+                                        if "crashing-rdp" in tgt or "crashing-rdp" in lnk.name.lower():
+                                            if sc.IconLocation != desired:
+                                                sc.IconLocation = desired
+                                                sc.Save()
+                                                loc_changed = True
+                                                try:
+                                                    # SHCNE_UPDATEITEM (0x2000), SHCNF_PATHW (0x0005)
+                                                    shell32.SHChangeNotify(0x00002000, 0x0005, ctypes.c_wchar_p(str(lnk)), None)
+                                                except Exception:
+                                                    pass
+                                    except Exception:
+                                        continue
+                                if loc_changed:
+                                    try:
+                                        shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+                                    except Exception:
+                                        pass
+                                return loc_changed
+
+                            changed = _run_com_sync()
                         finally:
                             pythoncom.CoUninitialize()
 
@@ -688,15 +788,15 @@ class MainWindow(QMainWindow):
         for view in (
             self.sidebar,
             self.dashboard_view,
-            self.status_board_view,
-            self.ping_view,
-            self.ports_view,
-            self.monitor_view,
-            self.search_view,
-            self.alerts_view,
-            self.powershell_view,
+            self._status_board_view,
+            self._ping_view,
+            self._ports_view,
+            self._monitor_view,
+            self._search_view,
+            self._alerts_view,
+            self._powershell_view,
         ):
-            if hasattr(view, "refresh_language"):
+            if view is not None and hasattr(view, "refresh_language"):
                 try:
                     view.refresh_language()
                 except Exception:
@@ -836,7 +936,8 @@ class MainWindow(QMainWindow):
         dlg.exec()
         if dlg.imported_summary is not None:
             self._apply_live_appearance()
-            self.alerts_view.reload_config()
+            if self._alerts_view is not None:
+                self._alerts_view.reload_config()
             self._sync_all_views()
 
     def _rename_server(self, server_id: str) -> None:
@@ -924,8 +1025,10 @@ class MainWindow(QMainWindow):
             if self.isMinimized():
                 if hasattr(self, "frost_overlay"):
                     self.frost_overlay.set_active(False)
-                self.status_board_view.stop_polling()
-                self.monitor_view.stop_monitoring()
+                if self._status_board_view is not None:
+                    self._status_board_view.stop_polling()
+                if self._monitor_view is not None:
+                    self._monitor_view.stop_monitoring()
                 for tab in self._rdp_tabs.values():
                     if hasattr(tab, "suspend_for_background"):
                         tab.suspend_for_background()
@@ -936,9 +1039,13 @@ class MainWindow(QMainWindow):
                     if hasattr(tab, "resume_from_background"):
                         tab.resume_from_background(tab is active_w)
                 self._sync_frost_overlay()
-                if self.workspace_tabs.currentIndex() == 0 and self.home_stack.currentWidget() is self.status_board_view:
-                    self.status_board_view.poll_now()
-                    self.status_board_view._sync_timer()
+                if (
+                    self._status_board_view is not None
+                    and self.workspace_tabs.currentIndex() == 0
+                    and self.home_stack.currentWidget() is self._status_board_view
+                ):
+                    self._status_board_view.poll_now()
+                    self._status_board_view._sync_timer()
                 self._sync_window_translucency()
                 QTimer.singleShot(40, self._sync_active_rdp_size)
         elif etype == QEvent.Type.ActivationChange:
@@ -1009,14 +1116,16 @@ class MainWindow(QMainWindow):
                 self._dashboard_dirty = False
                 self.dashboard_view.refresh()
             self._refresh_view_theme_if_dirty(self.home_stack.currentWidget())
-            if self.home_stack.currentWidget() is self.status_board_view:
-                self.status_board_view._sync_timer()
+            if self._status_board_view is not None and self.home_stack.currentWidget() is self._status_board_view:
+                self._status_board_view._sync_timer()
             self.home_stack.update()
             self._sync_frost_overlay()
         else:
             self._sync_frost_overlay()
-            self.status_board_view.stop_polling()
-            self.monitor_view.stop_monitoring()
+            if self._status_board_view is not None:
+                self._status_board_view.stop_polling()
+            if self._monitor_view is not None:
+                self._monitor_view.stop_monitoring()
             # 1. Hide inactive RDP tabs asynchronously
             for tab in self._rdp_tabs.values():
                 if tab is not active_widget and isinstance(tab, EmbeddedRdpTab):
@@ -1039,10 +1148,10 @@ class MainWindow(QMainWindow):
         self._nav_seq += 1
         seq = self._nav_seq
 
-        if key != "status":
-            self.status_board_view.stop_polling()
-        if key != "monitor":
-            self.monitor_view.stop_monitoring()
+        if key != "status" and self._status_board_view is not None:
+            self._status_board_view.stop_polling()
+        if key != "monitor" and self._monitor_view is not None:
+            self._monitor_view.stop_monitoring()
 
         if self.workspace_tabs.currentIndex() > 0:
             cur_w = self.workspace_tabs.currentWidget()
@@ -1062,52 +1171,54 @@ class MainWindow(QMainWindow):
             if self.workspace_tabs.currentIndex() != 0:
                 self.workspace_tabs.setCurrentIndex(0)
 
-            target_map = {
-                "dashboard": self.dashboard_view,
-                "favorites": self.dashboard_view,
-                "status": self.status_board_view,
-                "ping": self.ping_view,
-                "ports": self.ports_view,
-                "monitor": self.monitor_view,
-                "search": self.search_view,
-                "alerts": self.alerts_view,
-                "powershell": self.powershell_view,
-            }
-            target_view = target_map.get(key)
-            self._refresh_view_theme_if_dirty(target_view)
-
             if key == "dashboard":
+                self._refresh_view_theme_if_dirty(self.dashboard_view)
                 self.dashboard_view.set_favorites_only(False)
                 self.home_stack.setCurrentWidget(self.dashboard_view)
             elif key == "favorites":
+                self._refresh_view_theme_if_dirty(self.dashboard_view)
                 self.dashboard_view.set_favorites_only(True)
                 self.home_stack.setCurrentWidget(self.dashboard_view)
             elif key == "status":
-                self.home_stack.setCurrentWidget(self.status_board_view)
-                self.status_board_view.ensure_synced()
-                self.status_board_view.poll_now()
+                v = self.status_board_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
+                v.ensure_synced()
+                v.poll_now()
             elif key == "ping":
-                self.home_stack.setCurrentWidget(self.ping_view)
-                if selected and not self.ping_view.ed_host.text().strip():
-                    self.ping_view.target_server(selected, auto_start=False)
+                v = self.ping_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
+                if selected and not v.ed_host.text().strip():
+                    v.target_server(selected, auto_start=False)
             elif key == "ports":
-                self.home_stack.setCurrentWidget(self.ports_view)
-                if selected and not self.ports_view.ed_host.text().strip():
-                    self.ports_view.target_server(selected, auto_start=False)
+                v = self.ports_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
+                if selected and not v.ed_host.text().strip():
+                    v.target_server(selected, auto_start=False)
             elif key == "monitor":
-                self.home_stack.setCurrentWidget(self.monitor_view)
+                v = self.monitor_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
                 if selected:
-                    self.monitor_view.target_server(selected, auto_start=False)
+                    v.target_server(selected, auto_start=False)
             elif key == "search":
-                self.home_stack.setCurrentWidget(self.search_view)
+                v = self.search_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
                 if selected:
-                    self.search_view.target_server(selected)
+                    v.target_server(selected)
             elif key == "alerts":
-                self.home_stack.setCurrentWidget(self.alerts_view)
+                v = self.alerts_view
+                self._refresh_view_theme_if_dirty(v)
+                self.home_stack.setCurrentWidget(v)
             elif key == "powershell":
-                self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
-                self.home_stack.setCurrentWidget(self.powershell_view)
-                self.powershell_view.ensure_started()
+                v = self.powershell_view
+                self._refresh_view_theme_if_dirty(v)
+                v.set_active_server_ids(set(self._rdp_tabs.keys()))
+                self.home_stack.setCurrentWidget(v)
+                v.ensure_started()
         except Exception:
             _LOG.exception("Error navigating to %s", key)
 
@@ -1229,7 +1340,8 @@ class MainWindow(QMainWindow):
 
         self._rdp_tabs[conn.id] = tab
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
-        self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
+        if self._powershell_view is not None:
+            self._powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
         self._dashboard_dirty = True
         self.workspace_tabs.setCurrentIndex(idx)
 
@@ -1265,7 +1377,8 @@ class MainWindow(QMainWindow):
             else:
                 widget.deleteLater()
         self.sidebar.set_rdp_session_count(len(self._rdp_tabs))
-        self.powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
+        if self._powershell_view is not None:
+            self._powershell_view.set_active_server_ids(set(self._rdp_tabs.keys()))
         if self._dashboard_dirty and self.workspace_tabs.currentIndex() == 0:
             self._dashboard_dirty = False
             self.dashboard_view.refresh()
@@ -1354,7 +1467,8 @@ class MainWindow(QMainWindow):
                         tmr.timeout.disconnect()
                     except Exception:
                         pass
-        self.status_board_view.save_current_layout()
+        if self._status_board_view is not None:
+            self._status_board_view.save_current_layout()
         if not self.isMaximized() and not self.isMinimized():
             g = self.geometry()
             geom: Optional[list[int]] = [g.x(), g.y(), g.width(), g.height()]
@@ -1373,13 +1487,20 @@ class MainWindow(QMainWindow):
                 self._update_check_worker.check_failed,
             )
             self._update_check_worker = None
-        self.status_board_view.stop_polling()
-        self.ping_view.stop_ping()
-        self.ports_view.stop_scan()
-        self.monitor_view.stop_monitoring()
-        self.search_view.stop_search()
-        self.alerts_view.shutdown()
-        self.powershell_view.shutdown()
+        if self._status_board_view is not None:
+            self._status_board_view.stop_polling()
+        if self._ping_view is not None:
+            self._ping_view.stop_ping()
+        if self._ports_view is not None:
+            self._ports_view.stop_scan()
+        if self._monitor_view is not None:
+            self._monitor_view.stop_monitoring()
+        if self._search_view is not None:
+            self._search_view.stop_search()
+        if self._alerts_view is not None:
+            self._alerts_view.shutdown()
+        if self._powershell_view is not None:
+            self._powershell_view.shutdown()
         while self.workspace_tabs.count() > 1:
             self._close_workspace_tab(self.workspace_tabs.count() - 1)
         for rw in list(self._retiring_rdp_tabs):

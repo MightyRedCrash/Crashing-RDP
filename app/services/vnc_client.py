@@ -236,6 +236,8 @@ class VncClient(QObject):
         self.desktop_name = ""
         self._image: Optional[QImage] = None
         self._zrle_decomp = zlib.decompressobj()
+        self._rx_buf = bytearray()
+        self._rx_pos = 0
 
     def start(self) -> None:
         if self._thread is not None:
@@ -361,18 +363,40 @@ class VncClient(QObject):
 
     def _recv_exact(self, n: int) -> bytes:
         assert self._sock is not None
-        buf = bytearray()
-        while len(buf) < n:
+        if n <= 0:
+            return b""
+        buf = self._rx_buf
+        pos = self._rx_pos
+        avail = len(buf) - pos
+        if avail >= n:
+            data = bytes(buf[pos:pos + n])
+            pos += n
+            if pos >= len(buf):
+                buf.clear()
+                self._rx_pos = 0
+            else:
+                self._rx_pos = pos
+            return data
+
+        out = bytearray(buf[pos:])
+        buf.clear()
+        self._rx_pos = 0
+        while len(out) < n:
             if self._stop_event.is_set():
                 raise ConnectionAbortedError("Stopped")
+            need = n - len(out)
             try:
-                chunk = self._sock.recv(n - len(buf))
+                chunk = self._sock.recv(max(65536, need))
             except socket.timeout:
                 continue
             if not chunk:
                 raise ConnectionResetError("El servidor cerró la conexión VNC.")
-            buf.extend(chunk)
-        return bytes(buf)
+            if len(chunk) <= need:
+                out.extend(chunk)
+            else:
+                out.extend(chunk[:need])
+                buf.extend(chunk[need:])
+        return bytes(out)
 
     # -- Main protocol loop --
 
@@ -520,6 +544,8 @@ class VncClient(QObject):
                 self._tx_queue.clear()
                 self._pending_pointer = None
                 self._tx_cond.notify_all()
+            self._rx_buf.clear()
+            self._rx_pos = 0
             if self._sock is not None:
                 try:
                     self._sock.close()
@@ -682,7 +708,7 @@ class VncClient(QObject):
                         total = tw * th
                         filled = 0
                         while filled < total:
-                            px = self._cpixel_to_rgb32(data[pos:pos + 3])
+                            px = self._cpixel_to_rgb32_bytes(data[pos:pos + 3])
                             pos += 3
                             run = 1
                             while True:
@@ -691,14 +717,15 @@ class VncClient(QObject):
                                 run += b
                                 if b != 255:
                                     break
-                            for _ in range(run):
-                                if filled < total:
-                                    struct.pack_into("<I", buf, filled * 4, px)
-                                    filled += 1
+                            take = min(run, total - filled)
+                            if take > 0:
+                                off = filled * 4
+                                buf[off:off + take * 4] = px * take
+                                filled += take
                         p.drawImage(tx, ty, QImage(bytes(buf), tw, th, tw * 4, QImage.Format.Format_RGB32))
                     elif 130 <= sub <= 255:  # Palette RLE
                         pal_size = sub - 128
-                        pal = [self._cpixel_to_rgb32(data[pos + i * 3:pos + (i + 1) * 3]) for i in range(pal_size)]
+                        pal = [self._cpixel_to_rgb32_bytes(data[pos + i * 3:pos + (i + 1) * 3]) for i in range(pal_size)]
                         pos += pal_size * 3
                         buf = bytearray(tw * th * 4)
                         total = tw * th
@@ -706,8 +733,8 @@ class VncClient(QObject):
                         while filled < total:
                             idx_b = data[pos]
                             pos += 1
+                            px = pal[idx_b & 0x7F]
                             if idx_b & 0x80:
-                                px = pal[idx_b & 0x7F]
                                 run = 1
                                 while True:
                                     b = data[pos]
@@ -716,12 +743,12 @@ class VncClient(QObject):
                                     if b != 255:
                                         break
                             else:
-                                px = pal[idx_b & 0x7F]
                                 run = 1
-                            for _ in range(run):
-                                if filled < total:
-                                    struct.pack_into("<I", buf, filled * 4, px)
-                                    filled += 1
+                            take = min(run, total - filled)
+                            if take > 0:
+                                off = filled * 4
+                                buf[off:off + take * 4] = px * take
+                                filled += take
                         p.drawImage(tx, ty, QImage(bytes(buf), tw, th, tw * 4, QImage.Format.Format_RGB32))
                     else:
                         raise ValueError(f"Subencoding ZRLE no soportado: {sub}")
@@ -740,13 +767,15 @@ class VncClient(QObject):
         return 0xFF000000 | (b3[2] << 16) | (b3[1] << 8) | b3[0]
 
     @staticmethod
+    def _cpixel_to_rgb32_bytes(b3: bytes) -> bytes:
+        return bytes((b3[0], b3[1], b3[2], 0xFF))
+
+    @staticmethod
     def _cpixel_to_qimage(raw_cp: bytes, w: int, h: int) -> QImage:
-        buf = bytearray(w * h * 4)
-        j = 0
-        for i in range(0, len(raw_cp), 3):
-            buf[j] = raw_cp[i]
-            buf[j + 1] = raw_cp[i + 1]
-            buf[j + 2] = raw_cp[i + 2]
-            buf[j + 3] = 0xFF
-            j += 4
+        count = w * h
+        buf = bytearray(count * 4)
+        buf[0::4] = raw_cp[0:count * 3:3]
+        buf[1::4] = raw_cp[1:count * 3:3]
+        buf[2::4] = raw_cp[2:count * 3:3]
+        buf[3::4] = b"\xff" * count
         return QImage(bytes(buf), w, h, w * 4, QImage.Format.Format_RGB32)

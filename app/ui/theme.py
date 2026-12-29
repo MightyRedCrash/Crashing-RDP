@@ -692,8 +692,15 @@ def build_themed_logo_pixmap(size: int = 20) -> QPixmap:
     return pm
 
 
+_APP_ICON_CACHE: dict[tuple[str, str], QIcon] = {}
+
+
 def build_app_icon() -> QIcon:
     """Builds the multi-resolution Crashing-RDP icon dynamically adapted to the active theme."""
+    key = (Colors.CURRENT_THEME, Colors.CURRENT_ACCENT)
+    cached = _APP_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
     svg = build_themed_logo_svg()
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     icon = QIcon()
@@ -705,6 +712,7 @@ def build_app_icon() -> QIcon:
         renderer.render(p, QRectF(0, 0, sz, sz))
         p.end()
         icon.addPixmap(pm)
+    _APP_ICON_CACHE[key] = icon
     return icon
 
 
@@ -1210,24 +1218,6 @@ QPushButton#PrimaryBtn:hover, QFrame#Card QPushButton#PrimaryBtn:hover {{
         stop:1 rgba(76, 218, 255, 0.98));
 }}
 
-QTabWidget#WorkspaceTabs::pane {{
-    background: transparent;
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(190, 238, 255, 0.16),
-        stop:1 rgba(8, 44, 78, 0.36));
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(185, 238, 255, 0.30),
-        stop:0.50 rgba(56, 189, 248, 0.20),
-        stop:1 rgba(14, 78, 128, 0.25));
-    border-bottom: 2px solid #38E8FF;
-}}
-
 QPushButton#NavBtn[active="true"] {{
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 rgba(180, 236, 255, 0.32),
@@ -1241,9 +1231,6 @@ QPushButton#NavBtn[active="true"] {{
     if Colors.CURRENT_THEME == "portal2":
         # Portal 2 dual-color Aperture accent: Portal Blue primary + Portal Orange active tab highlight
         portal_extra = """
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {
-    border-bottom: 2px solid #FF7A00;
-}
 QFrame#Card:hover {
     border: 1px solid #FF7A00;
 }
@@ -1295,18 +1282,6 @@ QPushButton#PrimaryBtn, QFrame#Card QPushButton#PrimaryBtn {{
     border: 1px solid {Colors.ACCENT_BORDER};
     font-weight: 700;
 }}
-QTabWidget#WorkspaceTabs::pane {{ background: transparent; }}
-QTabWidget#WorkspaceTabs > QTabBar {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(175, 195, 215, 0.12),
-        stop:1 rgba(8, 12, 17, 0.80));
-}}
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 {Colors.ACCENT_SOFT},
-        stop:1 rgba(14, 22, 18, 0.65));
-    border-bottom: 2px solid {Colors.ACCENT_HOVER};
-}}
 """
 
     vapewave_extra = ""
@@ -1343,11 +1318,6 @@ QPushButton#PrimaryBtn, QFrame#Card QPushButton#PrimaryBtn {
     border: 1px solid #00F0FF;
     font-weight: 700;
 }
-QTabWidget#WorkspaceTabs::pane { background: transparent; }
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {
-    border-bottom: 2px solid #00F0FF;
-    color: #00F0FF;
-}
 """
 
     black_mesa_extra = ""
@@ -1371,10 +1341,6 @@ QPushButton#PrimaryBtn, QFrame#Card QPushButton#PrimaryBtn {
     color: #110B04;
     border: 1px solid #FDBA74;
     font-weight: 700;
-}
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {
-    border-bottom: 2px solid #F97316;
-    color: #FED7AA;
 }
 """
 
@@ -1411,11 +1377,6 @@ QPushButton#PrimaryBtn, QFrame#Card QPushButton#PrimaryBtn {
     color: #04111D;
     border: 1px solid #BAE6FD;
     font-weight: 700;
-}
-QTabWidget#WorkspaceTabs::pane { background: transparent; }
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {
-    border-bottom: 2px solid #5CE1FF;
-    color: #CFFAFE;
 }
 """
 
@@ -1708,45 +1669,6 @@ QCheckBox::indicator:checked {{
     border-color: {Colors.ACCENT};
 }}
 
-QTabWidget#WorkspaceTabs::pane {{
-    border: none;
-    border-top: 1px solid {Colors.BORDER_SUBTLE};
-    border-radius: 0px;
-    background-color: {Colors.BG_BASE};
-    top: 0px;
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar {{
-    background-color: {Colors.BG_TITLEBAR};
-    qproperty-drawBase: 0;
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar::tab {{
-    background-color: transparent;
-    color: {Colors.TEXT_SECONDARY};
-    border: none;
-    border-right: 1px solid {Colors.BORDER_SUBTLE};
-    border-bottom: 2px solid transparent;
-    border-radius: 0px;
-    padding: 7px 14px;
-    margin: 0px;
-    font-size: 12px;
-    font-weight: 500;
-    min-width: 96px;
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar::tab:selected {{
-    background-color: {Colors.BG_BASE};
-    color: {Colors.TEXT_PRIMARY};
-    border-bottom: 2px solid {Colors.ACCENT};
-    font-weight: 600;
-}}
-
-QTabWidget#WorkspaceTabs > QTabBar::tab:hover:!selected {{
-    background-color: {Colors.BG_SURFACE};
-    color: {Colors.TEXT_PRIMARY};
-}}
-
 QTabWidget::pane {{
     border: 1px solid {Colors.BORDER};
     border-radius: 10px;
@@ -1898,6 +1820,8 @@ def apply_theme(app: QApplication, theme_id: str = "dark", accent_id: str = "blu
     if prev_key != (tid, aid):
         _ICON_CACHE.clear()
         _PIXMAP_CACHE.clear()
+        if len(_WORDMARK_CACHE) > 64:
+            _WORDMARK_CACHE.clear()
     if not getattr(app, "_crdp_fusion_applied", False):
         app.setStyle("Fusion")
         app._crdp_fusion_applied = True

@@ -1,4 +1,4 @@
-# Guía de Usuario — Crashing-RDP Versión 2.6.5
+# Guía de Usuario — Crashing-RDP Versión 2.6.6
 
 **Crashing-RDP** es una herramienta portable de administración de escritorios remotos (**RDP** y **VNC / RFB**), monitoreo sin agente y diagnóstico de red para equipos y servidores Windows.
 
@@ -155,8 +155,9 @@ Integrado directamente dentro de **HERRAMIENTAS** (debajo de **Crashing-POWER**)
 ## 11. Info
 - **Aplicación**: Crashing-RDP
 - **Desarrollado por**: Crashing Games
-- **Versión**: `2.6.5`
-- **Última fecha de modificación**: `28/12/2026`
+- **Versión**: `2.6.6`
+- **Última fecha de modificación**: `29/12/2026`
+- **Novedades v2.6.6**: **Optimización integral de rendimiento y código**: vistas secundarias *lazy* (−74.7% de widgets al arrancar, cambio de tema **2.47×** más rápido), VNC con lectura buffered `64 KB` y decodificación CPIXEL/ZRLE vectorizada (**~50×** más rápida), caché de miniaturas/íconos, poda de QSS muerto, caché de `is_local_host()`, optimizaciones en **Crashing-POWER** (`maximumBlockCount=1500`, caché de formatos) y **Monitor**, liberación COM segura y corrección de leak de `QTimer` en **Crashing-Alerts!**.
 - **Novedades v2.6.5**: **Logo tipográfico personalizado en la barra superior** (wordmark vectorial SVG HiDPI 2× con geometría chamfered/rounded) adaptable automáticamente a todos los temas y colores de énfasis, junto a un badge compacto de versión.
 - **Novedades v2.6.4**: **Panel de Estado → Expandir abre el Monitor completo** del servidor seleccionado (o **PC local**), mostrando gráficas y **procesos en ejecución** en vivo; y **Selector libre de puerto (`1–65535`) en conexiones VNC/RDP** con auto-ajuste `3389 ↔ 5900` sin pisar puertos personalizados (manteniendo soporte `IP:puerto`).
 - **Novedades v2.6.3**: **Envío de mensajes a usuarios RDP** desde un único botón directo en la barra superior de la pestaña RDP (desplegable clickeable de hasta 18 usuarios conectados, *Todos los usuarios*, entrada manual, botón *Abrir en servidor (TaskMgr)*, ocultamiento automático de `RdpHost` durante el diálogo y cascada rápida **WMI `PktPrivacy` primero** → WTS+IPC$ → WinRM → `msg.exe`) y botón **`Ctrl+Alt+Supr`** corregido con scan codes nativos formato RDCMan (`PackScanCode`, `Delete = 0x153`) y guarda de foco `IsPointInsideSessionToolbar` para que la barra superior nunca saque la sesión de **Remoto** a **Local**.
